@@ -58,6 +58,7 @@ const S = {
   newCount: 0,
   brands: {},                    // company key → { domain, icon_url } from the brand function
   letters: [],                   // stored cover letters (Letters page)
+  letterEdit: null,              // the letter open in the preview / quick editor
   letterReplace: null,           // id of the letter whose file is being replaced
 };
 
@@ -1560,8 +1561,9 @@ function letterRow(l) {
       </div>
     </div>
     <div class="letter-acts">
-      <button class="btn sm primary" data-act="open-letter" data-id="${l.id}">Open</button>
+      <button class="btn sm primary" data-act="edit-letter" data-id="${l.id}">${/\.docx$/i.test(l.file_name) ? "Preview & edit" : "Preview"}</button>
       <button class="btn sm" data-act="download-letter" data-id="${l.id}">Download</button>
+      <button class="btn sm ghost" data-act="open-letter" data-id="${l.id}">Open file</button>
       <button class="btn sm ghost" data-act="replace-letter" data-id="${l.id}">Replace</button>
       <button class="btn sm ghost danger" data-act="delete-letter" data-id="${l.id}">Delete</button>
     </div>
@@ -1570,7 +1572,7 @@ function letterRow(l) {
 function lettersView() {
   return `
     <div class="page-head"><div class="grow"><h1>Letters</h1>
-      <p class="sub">Your cover letters, kept privately and reachable from any device. Upload Word, PDF or text files; rename them and tag the type of role they're for.</p></div>
+      <p class="sub">Your cover letters, kept privately and reachable from any device. Upload Word, PDF or text files; rename them and tag the type of role they're for. Open a Word letter to preview it, change the company and date in a copy, and download it under a new name.</p></div>
       <button class="btn primary" data-act="upload-letter">Upload letters</button></div>
     <input type="file" id="letter-file" multiple hidden accept=".docx,.doc,.pdf,.odt,.rtf,.txt,.md,.pages">
     <datalist id="letter-types">${LETTER_TYPES.map((t) => `<option value="${esc(t)}">`).join("")}</datalist>
@@ -1647,6 +1649,340 @@ async function deleteLetter(id) {
   await sb.storage.from("letters").remove([l.file_path]);
   S.letters = S.letters.filter((x) => x.id !== id);
   render();
+}
+
+// ───────────────────────────── letter preview + quick editor ─────────────────────────────
+// Opens a stored letter inside the tracker: a preview of the file, and for Word letters a few find → replace
+// lines (the company, the date…), the name of the file to save, and Download / Print as PDF / Save as a new letter.
+// Edits happen in the browser on a copy; the stored letter is never changed. The two libraries (a Word reader
+// for the preview, a zip reader for editing) load only when a letter is opened.
+const JSZIP_URL = "https://cdn.jsdelivr.net/npm/jszip@3.10.1/+esm";
+const DOCX_PREVIEW_URL = "https://cdn.jsdelivr.net/npm/docx-preview@0.3.7/+esm";
+const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+const MONTHS_EN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+let lpLibs = null;
+const loadLetterLibs = () => (lpLibs ??= Promise.all([import(JSZIP_URL), import(DOCX_PREVIEW_URL)])
+  .then(([z, d]) => ({ JSZip: z.default ?? z, docx: d }))
+  .catch((e) => { lpLibs = null; throw e; }));
+
+// Replace `find` with `rep` across a Word paragraph's runs: Word often splits one word over several runs
+// ("Total" + "Energies"), so matching happens on the paragraph's text and the edit is written back run by run.
+function closestW(node, name) {
+  for (let n = node.parentNode; n; n = n.parentNode) if (n.namespaceURI === W_NS && n.localName === name) return n;
+  return null;
+}
+function spliceRuns(ts, start, len, rep) {
+  let pos = 0, left = len, placed = false;
+  for (const t of ts) {
+    const s = t.textContent, end = pos + s.length;
+    if (end > start && left > 0) {
+      const a = Math.max(0, start - pos), b = Math.min(s.length, a + left);
+      t.textContent = s.slice(0, a) + (placed ? "" : rep) + s.slice(b);
+      t.setAttributeNS("http://www.w3.org/XML/1998/namespace", "xml:space", "preserve");
+      left -= b - a; placed = true;
+    } else if (!placed && pos === start && len === 0) { t.textContent = rep + s; placed = true; }
+    pos = end;
+    if (left <= 0 && placed) break;
+  }
+}
+function replaceInWordXml(xml, pairs) {
+  const counts = pairs.map(() => 0);
+  const doc = new DOMParser().parseFromString(xml, "application/xml");
+  if (doc.getElementsByTagName("parsererror").length) return { xml, counts };
+  for (const p of [...doc.getElementsByTagNameNS(W_NS, "p")]) {
+    const ts = [...p.getElementsByTagNameNS(W_NS, "t")].filter((t) => closestW(t, "p") === p);
+    if (!ts.length) continue;
+    pairs.forEach((pr, k) => {
+      if (!pr.find) return;
+      let from = 0;
+      for (;;) {
+        const text = ts.map((t) => t.textContent).join("");
+        const i = text.indexOf(pr.find, from);
+        if (i < 0) break;
+        counts[k]++;
+        if (pr.countOnly) { from = i + pr.find.length; continue; }
+        spliceRuns(ts, i, pr.find.length, pr.replace);
+        from = i + pr.replace.length;
+      }
+    });
+  }
+  const decl = xml.match(/^<\?xml[^>]*\?>\s*/)?.[0] ?? "";
+  return { xml: decl + new XMLSerializer().serializeToString(doc).replace(/^<\?xml[^>]*\?>\s*/, ""), counts };
+}
+// The letter's text, paragraph by paragraph (for guessing what to replace).
+function wordText(xml) {
+  const doc = new DOMParser().parseFromString(xml, "application/xml");
+  return [...doc.getElementsByTagNameNS(W_NS, "p")].map((p) =>
+    [...p.getElementsByTagNameNS(W_NS, "t")].filter((t) => closestW(t, "p") === p).map((t) => t.textContent).join("")).join("\n");
+}
+
+// What a letter probably needs changing: placeholders like [Company], the date line, and the first company the
+// letter names among those you follow or have applied to.
+function guessReplacements(text) {
+  const rows = [];
+  const seen = new Set();
+  const add = (find, replace = "", label = "") => { if (find && !seen.has(find)) { seen.add(find); rows.push({ find, replace, label }); } };
+  for (const m of text.matchAll(/\[[^\]\n]{2,40}\]|\{\{[^}\n]{2,40}\}\}|<<[^>\n]{2,40}>>|\bX{3,}\b/g)) add(m[0], "", "Placeholder");
+  const names = [...new Set([...S.companies.map((c) => c.name), ...S.apps.map((a) => a.company)].filter((n) => n && n.length > 2))];
+  // The one named first is the addressee (the address block comes before the letter mentions past employers).
+  const hits = names.map((n) => [n, text.indexOf(n)]).filter(([, i]) => i >= 0).sort((a, b) => a[1] - b[1] || b[0].length - a[0].length);
+  if (hits[0]) add(hits[0][0], "", "Company");
+  const today = new Date();
+  const fr = text.match(new RegExp(`\\b(\\d{1,2})(?:er)? (${MOIS.join("|")}) (20\\d\\d)\\b`, "i"));
+  const en1 = text.match(new RegExp(`\\b(${MONTHS_EN.join("|")}) (\\d{1,2}), (20\\d\\d)\\b`));
+  const en2 = text.match(new RegExp(`\\b(\\d{1,2}) (${MONTHS_EN.join("|")}) (20\\d\\d)\\b`));
+  const d = today.getDate(), y = today.getFullYear(), mo = today.getMonth();
+  const dates = [
+    fr && [fr.index, fr[0], `${d === 1 ? "1er" : d} ${MOIS[mo]} ${y}`],
+    en1 && [en1.index, en1[0], `${MONTHS_EN[mo]} ${d}, ${y}`],
+    en2 && [en2.index, en2[0], `${d} ${MONTHS_EN[mo]} ${y}`],
+  ].filter(Boolean).sort((a, b) => a[0] - b[0]);
+  if (dates[0] && dates[0][1] !== dates[0][2]) add(dates[0][1], dates[0][2], "Date");
+  if (!rows.some((r) => r.label !== "Date")) rows.unshift({ find: "", replace: "", label: "Company" });
+  return rows;
+}
+
+function suggestedFileName(st) {
+  const ext = st.ext ? `.${st.ext}` : "";
+  const company = st.rows.find((r) => r.label === "Company" && r.replace.trim())?.replace.trim();
+  let stem = st.letter.file_name.replace(/\.[^.]+$/, "");
+  for (const r of st.rows) {
+    if (!r.find || !r.replace.trim()) continue;
+    for (const f of [r.find, r.find.replace(/\s+/g, "_"), r.find.replace(/\s+/g, "-")]) stem = stem.split(f).join(r.replace.trim().replace(/\s+/g, f.includes("_") ? "_" : f.includes("-") ? "-" : " "));
+  }
+  if (company && !stem.includes(company) && !stem.includes(company.replace(/\s+/g, "_"))) stem = `Cover_Letter_${company.replace(/\s+/g, "_")}`;
+  return `${stem}${ext}`;
+}
+
+let lpTimer = null;
+async function openLetterEditor(id) {
+  const letter = S.letters.find((x) => x.id === id);
+  const ext = (letter.file_name.match(/\.([a-z0-9]{1,5})$/i)?.[1] ?? "").toLowerCase();
+  const kind = ext === "docx" ? "docx" : ext === "pdf" ? "pdf" : ["txt", "md"].includes(ext) ? "text" : "other";
+  S.letterEdit = { letter, ext, kind, rows: [], fileName: letter.file_name, nameTouched: false, blob: null, loading: true };
+  lpMount();
+  try {
+    const { data: blob, error } = await sb.storage.from("letters").download(letter.file_path);
+    if (error) throw error;
+    const st = S.letterEdit;
+    if (!st || st.letter.id !== id) return;
+    st.blob = blob;
+    if (kind === "docx") {
+      const { JSZip } = await loadLetterLibs();
+      st.zip = await JSZip.loadAsync(blob);
+      st.parts = {};
+      for (const name of Object.keys(st.zip.files).filter((n) => /^word\/(document|header\d*|footer\d*)\.xml$/.test(n))) st.parts[name] = await st.zip.file(name).async("string");
+      st.rows = guessReplacements(wordText(st.parts["word/document.xml"] ?? ""));
+    } else if (kind === "text") {
+      st.text = await blob.text();
+      st.rows = guessReplacements(st.text);
+    }
+    st.loading = false;
+    lpMount();
+    await lpRefresh();
+  } catch (e) {
+    if (S.letterEdit) { S.letterEdit.loading = false; S.letterEdit.error = String(e?.message ?? e); lpMount(); }
+  }
+}
+function closeLetterEditor() {
+  if (S.letterEdit?.objectUrl) URL.revokeObjectURL(S.letterEdit.objectUrl);
+  S.letterEdit = null;
+  document.querySelector(".lp")?.remove();
+  document.body.classList.remove("lp-open");
+}
+
+function lpRowHtml(r, i) {
+  return `<div class="lp-row" data-lp-row="${i}">
+    <span class="lp-label">${esc(r.label || "Text")}</span>
+    <input type="text" value="${esc(r.find)}" data-lp-find placeholder="${r.label === "Company" ? "Company name as it is in the letter" : "Text in the letter"}" aria-label="Find">
+    <span class="lp-arrow" aria-hidden="true">→</span>
+    <input type="text" value="${esc(r.replace)}" data-lp-rep list="lp-names" placeholder="${r.label === "Company" ? "New company" : "Replace with"}" aria-label="Replace with">
+    <span class="lp-n" data-lp-n></span>
+    <button class="btn sm ghost lp-x" data-lp="remove-row" aria-label="Remove this line">×</button>
+  </div>`;
+}
+function lpMount() {
+  const st = S.letterEdit;
+  if (!st) return;
+  let root = document.querySelector(".lp");
+  if (!root) {
+    root = document.createElement("div");
+    root.className = "lp";
+    root.setAttribute("role", "dialog");
+    root.setAttribute("aria-modal", "true");
+    document.body.append(root);
+    document.body.classList.add("lp-open");
+    lpBind(root);
+  }
+  const editable = st.kind === "docx" || st.kind === "text";
+  const names = [...new Set([...S.apps.filter((a) => a.status === "saved").map((a) => a.company), ...S.companies.map((c) => c.name)].filter(Boolean))];
+  root.setAttribute("aria-label", `Letter: ${st.letter.name}`);
+  root.innerHTML = `
+    <header class="lp-head">
+      <button class="btn ghost" data-lp="close">← Letters</button>
+      <h2 class="lp-title">${esc(st.letter.name)}</h2>
+      <div class="lp-acts">
+        ${st.kind === "docx" ? `<button class="btn" data-lp="print" ${st.loading ? "disabled" : ""}><span class="lp-long">Print / save as </span>PDF</button>
+          <button class="btn" data-lp="save-copy" ${st.loading ? "disabled" : ""}>Save <span class="lp-long">as new letter</span><span class="lp-short">a copy</span></button>` : ""}
+        <button class="btn primary" data-lp="download" ${st.loading || st.error ? "disabled" : ""}>Download</button>
+      </div>
+    </header>
+    <div class="lp-body ${editable ? "" : "lp-only-preview"}">
+      <aside class="lp-edit">
+        ${editable ? `<h3>Change in this copy</h3>
+          <div class="lp-rows">${st.rows.map(lpRowHtml).join("")}</div>
+          <button class="btn sm ghost" data-lp="add-row">+ Another change</button>
+          <datalist id="lp-names">${names.map((n) => `<option value="${esc(n)}">`).join("")}</datalist>` : ""}
+        <label class="field lp-file"><span>File name</span><input type="text" value="${esc(st.fileName)}" data-lp-name></label>
+        <p class="faint small">${editable
+          ? "Changes apply to a copy as you type; the stored letter stays as it is. Text is matched exactly, case included."
+          : st.kind === "pdf" ? "PDFs can't be edited here: upload the Word version to change the text. You can still rename the download."
+          : "This kind of file can't be previewed here. You can still download it under a new name."}</p>
+      </aside>
+      <section class="lp-preview" aria-label="Preview">
+        ${st.error ? `<div class="lp-msg">Couldn't open the letter (${esc(st.error)}).</div>`
+          : st.loading ? `<div class="lp-msg"><span class="spinner"></span>Opening the letter…</div>`
+          : st.kind === "other" ? `<div class="lp-msg">No preview for .${esc(st.ext || "?")} files.</div>`
+          : `<div class="lp-pages"></div>`}
+      </section>
+    </div>`;
+}
+function lpBind(root) {
+  root.addEventListener("input", (e) => {
+    const st = S.letterEdit;
+    if (!st) return;
+    const row = e.target.closest("[data-lp-row]");
+    if (row) {
+      const r = st.rows[Number(row.dataset.lpRow)];
+      if (e.target.matches("[data-lp-find]")) r.find = e.target.value;
+      if (e.target.matches("[data-lp-rep]")) r.replace = e.target.value;
+      if (!st.nameTouched) { st.fileName = suggestedFileName(st); root.querySelector("[data-lp-name]").value = st.fileName; }
+      clearTimeout(lpTimer);
+      lpTimer = setTimeout(lpRefresh, 350);
+    }
+    if (e.target.matches("[data-lp-name]")) { st.fileName = e.target.value; st.nameTouched = true; }
+  });
+  root.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-lp]");
+    if (!b) return;
+    const st = S.letterEdit;
+    const act = b.dataset.lp;
+    if (act === "close") return closeLetterEditor();
+    if (act === "add-row") {
+      st.rows.push({ find: "", replace: "", label: "" });
+      lpMount();
+      root.querySelectorAll("[data-lp-find]")[st.rows.length - 1]?.focus();
+      return lpRefresh();
+    }
+    if (act === "remove-row") {
+      st.rows.splice(Number(b.closest("[data-lp-row]").dataset.lpRow), 1);
+      if (!st.nameTouched) st.fileName = suggestedFileName(st);
+      lpMount();
+      return lpRefresh();
+    }
+    if (act === "download") return lpDownload();
+    if (act === "print") return lpPrint();
+    if (act === "save-copy") return lpSaveCopy();
+  });
+  root.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); closeLetterEditor(); } });
+}
+
+// The edited file, as a Blob.
+async function lpEdited() {
+  const st = S.letterEdit;
+  // A line with nothing to put in yet only counts its matches; it doesn't delete them.
+  const pairs = st.rows.filter((r) => r.find).map((r) => ({ find: r.find, replace: r.replace, countOnly: r.replace === "" }));
+  if (st.kind === "docx") {
+    const counts = st.rows.map(() => 0);
+    for (const [name, xml] of Object.entries(st.parts)) {
+      const out = replaceInWordXml(xml, pairs);
+      st.zip.file(name, out.xml);
+      let k = 0;
+      st.rows.forEach((r, i) => { if (r.find) counts[i] += out.counts[k++]; });
+    }
+    st.counts = counts;
+    return st.zip.generateAsync({ type: "blob", mimeType: DOCX_MIME });
+  }
+  if (st.kind === "text") {
+    let t = st.text;
+    st.counts = st.rows.map((r) => (r.find ? t.split(r.find).length - 1 : 0));
+    for (const p of pairs) if (!p.countOnly) t = t.split(p.find).join(p.replace);
+    return new Blob([t], { type: st.blob.type || "text/plain" });
+  }
+  return st.blob;
+}
+async function lpRefresh() {
+  const st = S.letterEdit;
+  const root = document.querySelector(".lp");
+  if (!st || !root || st.loading || st.error) return;
+  const pages = root.querySelector(".lp-pages");
+  const blob = await lpEdited();
+  root.querySelectorAll("[data-lp-row]").forEach((row) => {
+    const i = Number(row.dataset.lpRow), r = st.rows[i], n = st.counts?.[i] ?? 0;
+    const cell = row.querySelector("[data-lp-n]");
+    cell.textContent = r?.find ? (n ? `${n}×` : "not found") : "";
+    cell.classList.toggle("lp-miss", !!r?.find && !n);
+  });
+  if (!pages) return;
+  if (st.kind === "docx") {
+    const { docx } = await loadLetterLibs();
+    const scroll = root.querySelector(".lp-preview").scrollTop;
+    await docx.renderAsync(blob, pages, undefined, { className: "lpx", inWrapper: true, ignoreLastRenderedPageBreak: false, experimental: false });
+    lpFit();
+    root.querySelector(".lp-preview").scrollTop = scroll;
+  } else if (st.kind === "pdf") {
+    if (!st.objectUrl) st.objectUrl = URL.createObjectURL(blob.type === "application/pdf" ? blob : new Blob([blob], { type: "application/pdf" }));
+    if (!pages.querySelector("iframe")) pages.innerHTML = `<iframe class="lp-pdf" src="${st.objectUrl}" title="${esc(st.letter.name)}"></iframe>`;
+  } else if (st.kind === "text") {
+    pages.innerHTML = `<pre class="lp-text">${esc(await blob.text())}</pre>`;
+  }
+}
+// Pages are drawn at their real size (21 cm wide); on a narrow screen they're scaled down to fit.
+function lpFit() {
+  const box = document.querySelector(".lp-preview"), wrap = box?.querySelector(".lpx-wrapper");
+  if (!wrap) return;
+  wrap.style.zoom = "";
+  const page = wrap.querySelector("section.lpx");
+  const need = (page?.offsetWidth ?? 794) + 24, have = box.clientWidth - 8;
+  wrap.style.zoom = need > have ? String(have / need) : "";
+}
+window.addEventListener("resize", () => S.letterEdit && lpFit());
+
+const lpFileName = () => {
+  const st = S.letterEdit;
+  let n = (st.fileName || st.letter.file_name).trim().replace(/[\\/:*?"<>|]+/g, "-");
+  if (st.ext && !n.toLowerCase().endsWith(`.${st.ext}`)) n += `.${st.ext}`;
+  return n;
+};
+async function lpDownload() {
+  const blob = await lpEdited();
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = lpFileName();
+  document.body.append(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+  toast(`Downloaded ${a.download}`);
+}
+// Printing shows only the letter's pages; choose "Save as PDF" in the print window for a PDF.
+function lpPrint() {
+  const prev = document.title;
+  document.title = lpFileName().replace(/\.[^.]+$/, "");
+  window.addEventListener("afterprint", () => { document.title = prev; }, { once: true });
+  window.print();
+}
+async function lpSaveCopy() {
+  const st = S.letterEdit;
+  const name = lpFileName();
+  const blob = await lpEdited();
+  const file = await putFile(new File([blob], name, { type: blob.type || st.letter.mime || "" }));
+  if (!file) return;
+  const { data, error } = await sb.from("letters").insert({ name: name.replace(/\.[^.]+$/, "").replace(/[_]+/g, " ").trim(), category: st.letter.category, ...file }).select().single();
+  if (error) { await sb.storage.from("letters").remove([file.file_path]); return fail(error, "Couldn't save the copy"); }
+  S.letters.push(data);
+  toast(`Saved "${data.name}" to your letters`);
 }
 
 // ───────────────────────────── drawer ─────────────────────────────
@@ -2011,6 +2347,7 @@ document.addEventListener("click", async (e) => {
     case "upload-letter": return $("#letter-file").click();
     case "replace-letter": S.letterReplace = id; return $("#letter-file").click();
     case "open-letter": return openLetter(id, false);
+    case "edit-letter": return openLetterEditor(id);
     case "download-letter": return openLetter(id, true);
     case "delete-letter": return deleteLetter(id);
     case "delete-app": return deleteApp();
@@ -2022,6 +2359,7 @@ document.addEventListener("click", async (e) => {
 });
 
 document.addEventListener("keydown", (e) => {
+  if (S.letterEdit) { if (e.key === "Escape") closeLetterEditor(); return; }
   if (e.key === "Escape" && S.fmenu) return closeFmenu();
   if (e.key === "Escape" && S.imenu) return closeImenu();
   if (e.key === "Escape" && S.drawer) { S.drawer = null; return render(); }

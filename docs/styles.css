@@ -691,6 +691,7 @@ table.stack tr.cat-head th {
 .letter-main > input { font-weight: 650; font-size: 15px; }
 .letter-meta { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .letter-meta input { width: 200px; height: 28px; font-size: 13px; }
+.letter-meta span { min-width: 0; overflow-wrap: anywhere; } /* long file names wrap instead of widening the page */
 .letter-acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 @media (max-width: 760px) {
   .letter { flex-wrap: wrap; }
@@ -759,4 +760,55 @@ table.stack tr.cat-head th {
   .co-stats > div { padding: 8px 10px; }
   .co-stats b { font-size: 17px; }
   .co-stats span { font-size: 11.5px; }
+}
+
+/* ── letter preview + quick editor ── */
+body.lp-open { overflow: hidden; }
+.lp { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; background: var(--bg); }
+.lp-head { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.lp-title { flex: 1; min-width: 0; margin: 0; font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lp-acts { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.lp-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(300px, 400px) 1fr; }
+.lp-edit { overflow: auto; padding: 18px 18px 24px; border-right: 1px solid var(--line); background: var(--surface); display: grid; align-content: start; gap: 12px; }
+.lp-edit h3 { margin: 0; font-size: 13px; font-weight: 700; color: var(--muted); }
+.lp-rows { display: grid; gap: 10px; }
+.lp-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto; grid-template-areas: "label label n x" "find arrow rep rep"; align-items: center; gap: 4px 6px; }
+.lp-label { grid-area: label; font-size: 12px; font-weight: 650; color: var(--muted); }
+.lp-row [data-lp-find] { grid-area: find; min-width: 0; width: 100%; }
+.lp-row [data-lp-rep] { grid-area: rep; min-width: 0; width: 100%; }
+.lp-short { display: none; }
+.lp-arrow { grid-area: arrow; color: var(--faint); }
+.lp-n { grid-area: n; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.lp-n.lp-miss { color: var(--danger); }
+.lp-x { grid-area: x; width: 28px; padding: 0; font-size: 16px; }
+.lp-file input { width: 100%; }
+.lp-preview { overflow: auto; background: var(--sunk); padding: 4px; }
+.lp-msg { display: flex; align-items: center; justify-content: center; min-height: 240px; color: var(--muted); }
+.lp-pages .lpx-wrapper { background: transparent; padding: 16px 12px 40px; }
+.lp-pages .lpx-wrapper > section.lpx { box-shadow: 0 1px 3px rgb(0 0 0 / .18), 0 8px 24px rgb(0 0 0 / .08); margin: 0 auto 16px; }
+.lp-pdf { width: 100%; height: calc(100dvh - 70px); border: 0; display: block; background: #fff; }
+.lp-text { margin: 16px auto; max-width: 760px; padding: 32px; background: var(--surface); border-radius: var(--radius-m); white-space: pre-wrap; font: 14px/1.55 var(--font, inherit); }
+.lp-only-preview { grid-template-columns: minmax(260px, 340px) 1fr; }
+@media (max-width: 760px) {
+  .lp-head { padding: 8px 10px; gap: 6px; flex-wrap: wrap; }
+  .lp-head > .btn { order: 0; padding: 0 6px; }
+  .lp-title { order: 1; flex-basis: calc(100% - 110px); font-size: 14.5px; }
+  .lp-acts { order: 2; width: 100%; justify-content: stretch; gap: 6px; }
+  .lp-acts .btn { flex: 1; min-width: 0; height: 32px; font-size: 12.5px; padding: 0 6px; }
+  .lp-long { display: none; }
+  .lp-short { display: inline; }
+  .lp-edit, .lp-preview { min-width: 0; width: 100%; }
+  .lp-body, .lp-only-preview { display: flex; flex-direction: column; overflow: auto; }
+  .lp-edit { overflow: visible; border-right: 0; border-bottom: 1px solid var(--line); padding: 12px; gap: 10px; }
+  .lp-preview { overflow: visible; }
+  .lp-pages .lpx-wrapper { padding: 10px 4px 24px; }
+  .lp-pdf { height: 75dvh; }
+}
+/* Printing from the editor prints the letter's pages only, at their real size. */
+@media print {
+  @page { margin: 0; }
+  body.lp-open > *:not(.lp), .lp-head, .lp-edit { display: none !important; }
+  body.lp-open, .lp, .lp-body, .lp-preview { position: static !important; display: block !important; overflow: visible !important; background: #fff !important; padding: 0 !important; height: auto !important; }
+  .lp-pages .lpx-wrapper { zoom: 1 !important; padding: 0 !important; background: #fff !important; }
+  .lp-pages .lpx-wrapper > section.lpx { box-shadow: none !important; margin: 0 !important; break-after: page; }
 }
