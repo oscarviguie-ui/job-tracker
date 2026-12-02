@@ -682,16 +682,26 @@ table.stack tr.cat-head th {
 
 /* ───────── letters ───────── */
 .letters { max-width: 980px; }
-.letter { display: flex; align-items: center; gap: 14px; padding: 12px 16px; }
+.letter { display: flex; align-items: center; gap: 10px; padding: 6px 12px; }
 .letter + .letter { border-top: 1px solid var(--line); }
-.letter .ext { flex: none; width: 44px; height: 44px; border-radius: var(--radius-s); background: var(--sunk); display: grid; place-items: center; font-size: 11px; font-weight: 700; color: var(--muted); }
-.letter-main { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.letter .ext { flex: none; width: 34px; height: 34px; border-radius: var(--radius-s); background: var(--sunk); display: grid; place-items: center; font-size: 11px; font-weight: 700; color: var(--muted); }
+.letter-main { flex: 1; min-width: 0; display: grid; gap: 0; }
 .letter-main input { border-color: transparent; background: transparent; padding-left: 4px; }
 .letter-main input:hover { border-color: var(--line); }
-.letter-main > input { font-weight: 650; font-size: 15px; }
+.letter-main > input { font-weight: 650; font-size: 14px; height: 28px; }
 .letter-meta { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-.letter-meta input { width: 200px; height: 28px; font-size: 13px; }
+.letter-meta input { width: 180px; height: 24px; font-size: 12.5px; }
 .letter-meta span { min-width: 0; overflow-wrap: anywhere; } /* long file names wrap instead of widening the page */
+.letter .ext { border: 0; cursor: pointer; font-family: inherit; }
+/* one line per letter on wider screens: name · type · file */
+@media (min-width: 761px) {
+  .letter-main { display: flex; align-items: center; gap: 10px; }
+  .letter-main > input { flex: 0 1 260px; min-width: 120px; }
+  .letter-meta { flex: 1; min-width: 0; flex-wrap: nowrap; gap: 10px; }
+  .letter-meta input { flex: none; width: 170px; }
+  .letter-meta span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
+  .letter-acts { flex: none; }
+}
 .letter-acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 @media (max-width: 760px) {
   .letter { flex-wrap: wrap; }
@@ -811,4 +821,39 @@ body.lp-open { overflow: hidden; }
   body.lp-open, .lp, .lp-body, .lp-preview { position: static !important; display: block !important; overflow: visible !important; background: #fff !important; padding: 0 !important; height: auto !important; }
   .lp-pages .lpx-wrapper { zoom: 1 !important; padding: 0 !important; background: #fff !important; }
   .lp-pages .lpx-wrapper > section.lpx { box-shadow: none !important; margin: 0 !important; break-after: page; }
+}
+
+/* letters listed beside an open letter (wide screens) */
+.letters-split { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 14px; align-items: start; }
+.letters-mini { position: sticky; top: 72px; max-height: calc(100dvh - 96px); overflow: auto; padding: 4px; display: grid; gap: 1px; }
+.letter-mini { display: flex; align-items: center; gap: 9px; width: 100%; padding: 6px 8px; border: 0; border-radius: var(--radius-s); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.letter-mini:hover { background: var(--sunk); }
+.letter-mini.on { background: color-mix(in oklab, var(--focus) 14%, var(--surface)); }
+.letter-mini .ext { flex: none; width: 30px; height: 30px; border-radius: var(--radius-s); background: var(--sunk); display: grid; place-items: center; font-size: 9.5px; font-weight: 700; color: var(--muted); }
+.letter-mini.on .ext { background: var(--surface); }
+.lm-main { min-width: 0; display: grid; }
+.lm-name { font-size: 13.5px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lm-meta { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lm-hint { margin: 6px 8px 4px; }
+.lp.lp-docked { position: sticky; top: 72px; inset: auto; z-index: auto; height: calc(100dvh - 96px); border: 1px solid var(--line); border-radius: var(--radius-m); overflow: hidden; background: var(--surface); }
+.lp-docked .lp-head { padding: 8px 10px 8px 16px; }
+.lp-docked .lp-body { grid-template-columns: minmax(250px, 300px) minmax(0, 1fr); }
+.lp-docked .lp-edit { padding: 14px; }
+.lp-close { width: 32px; padding: 0; font-size: 20px; }
+@media (max-width: 1240px) { .lp-docked .lp-acts .lp-long { display: none; } .lp-docked .lp-acts .lp-short { display: inline; } }
+@media print { main { padding: 0 !important; max-width: none !important; } .letters-split { display: block !important; } .letters-mini, .page-head, .topbar, .lp-docked .lp-head, .lp-docked .lp-edit { display: none !important; } .lp.lp-docked { position: static !important; height: auto !important; border: 0 !important; } }
+/* letters on a phone: two short lines and one row of small buttons */
+@media (min-width: 761px) { .letters { max-width: none; } }
+@media (max-width: 760px) {
+  .letter { flex-wrap: wrap; padding: 8px 10px; gap: 4px 10px; }
+  .letter .ext { width: 30px; height: 30px; font-size: 9.5px; }
+  .letter-main { flex: 1 1 calc(100% - 40px); }
+  .letter-main > input { height: 24px; font-size: 13.5px; }
+  .letter-meta { gap: 2px 8px; }
+  .letter-meta input { height: 22px; width: auto; flex: 1 1 150px; font-size: 12px; }
+  .letter-meta { min-width: 0; }
+  .letter-meta span { flex-basis: 100%; max-width: 100%; padding-left: 4px; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .letter-acts { width: 100%; padding-left: 40px; justify-content: flex-start; flex-wrap: nowrap; gap: 4px; }
+  .letter-acts .btn { height: 26px; font-size: 12px; padding: 0 8px; }
+  .letter-acts [data-act="open-letter"] { display: none; }
 }

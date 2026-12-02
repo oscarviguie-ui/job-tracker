@@ -169,7 +169,7 @@ function shell(content) {
       </nav>
       <div class="spacer"></div>
     </div></header>
-    <main id="main" class="${S.view === "applications" ? "wide" : ""}">${content}</main>
+    <main id="main" class="${S.view === "applications" || (S.view === "letters" && lpDocked()) ? "wide" : ""}">${content}</main>
   </div>${S.drawer ? drawerHtml() : ""}`;
 }
 
@@ -1552,7 +1552,7 @@ const fmtSize = (n) => (n == null ? "" : n < 1024 ? `${n} B` : n < 1048576 ? `${
 const fileExt = (name = "") => (name.match(/\.([a-z0-9]{1,5})$/i)?.[1] ?? "").toUpperCase();
 function letterRow(l) {
   return `<div class="letter" data-letter="${l.id}">
-    <span class="ext">${esc(fileExt(l.file_name) || "FILE")}</span>
+    <button class="ext" data-act="edit-letter" data-id="${l.id}" title="Preview" aria-label="Preview ${esc(l.name)}">${esc(fileExt(l.file_name) || "FILE")}</button>
     <div class="letter-main">
       <input type="text" value="${esc(l.name)}" data-letter-field="name" aria-label="Name">
       <div class="letter-meta">
@@ -1569,17 +1569,38 @@ function letterRow(l) {
     </div>
   </div>`;
 }
+// Letters are listed by name. With a letter open on a wide screen, the list shrinks to a column of names and the
+// preview opens beside it, so you can flick between letters; on a phone the preview takes the whole screen.
+const sortedLetters = () => [...S.letters].sort((a, b) => a.name.localeCompare(b.name, "fr", { sensitivity: "base", numeric: true }));
+const lpDocked = () => !!S.letterEdit && matchMedia("(min-width: 1000px)").matches;
+function letterMini(l) {
+  const on = S.letterEdit?.letter.id === l.id;
+  return `<button class="letter-mini ${on ? "on" : ""}" data-act="edit-letter" data-id="${l.id}" ${on ? 'aria-current="true"' : ""}>
+    <span class="ext">${esc(fileExt(l.file_name) || "FILE")}</span>
+    <span class="lm-main"><span class="lm-name">${esc(l.name)}</span><span class="lm-meta">${esc(l.category || l.file_name)}</span></span>
+  </button>`;
+}
 function lettersView() {
+  if (lpDocked()) return `
+    <div class="page-head"><div class="grow"><h1>Letters</h1></div>
+      <button class="btn sm" data-act="upload-letter">Upload</button></div>
+    <input type="file" id="letter-file" multiple hidden accept=".docx,.doc,.pdf,.odt,.rtf,.txt,.md,.pages">
+    <div class="letters-split">
+      <nav class="panel letters-mini" aria-label="Letters">${sortedLetters().map(letterMini).join("")}
+        <p class="faint small lm-hint">↑ ↓ to switch letters</p></nav>
+      <div id="lp-dock"></div>
+    </div>`;
   return `
     <div class="page-head"><div class="grow"><h1>Letters</h1>
       <p class="sub">Your cover letters, kept privately and reachable from any device. Upload Word, PDF or text files; rename them and tag the type of role they're for. Open a Word letter to preview it, change the company and date in a copy, and download it under a new name.</p></div>
       <button class="btn primary" data-act="upload-letter">Upload letters</button></div>
     <input type="file" id="letter-file" multiple hidden accept=".docx,.doc,.pdf,.odt,.rtf,.txt,.md,.pages">
     <datalist id="letter-types">${LETTER_TYPES.map((t) => `<option value="${esc(t)}">`).join("")}</datalist>
-    ${S.letters.length ? `<div class="panel letters">${S.letters.map(letterRow).join("")}</div>`
+    ${S.letters.length ? `<div class="panel letters">${sortedLetters().map(letterRow).join("")}</div>`
       : `<div class="panel panel-pad muted">No letters yet. Upload your final versions and they'll be here on your phone and laptop.</div>`}`;
 }
 function bindLetters() {
+  if (lpDocked()) { lpMount(); lpRefresh(); }
   $("#letter-file")?.addEventListener("change", async (e) => {
     const files = [...(e.target.files ?? [])];
     e.target.value = "";
@@ -1757,15 +1778,24 @@ function suggestedFileName(st) {
 }
 
 let lpTimer = null;
+const lpFiles = new Map(); // letter id + file path → the downloaded file, so flicking between letters is instant
 async function openLetterEditor(id) {
+  if (S.letterEdit?.letter.id === id) return;
+  if (S.letterEdit?.objectUrl) URL.revokeObjectURL(S.letterEdit.objectUrl);
   const letter = S.letters.find((x) => x.id === id);
   const ext = (letter.file_name.match(/\.([a-z0-9]{1,5})$/i)?.[1] ?? "").toLowerCase();
   const kind = ext === "docx" ? "docx" : ext === "pdf" ? "pdf" : ["txt", "md"].includes(ext) ? "text" : "other";
   S.letterEdit = { letter, ext, kind, rows: [], fileName: letter.file_name, nameTouched: false, blob: null, loading: true };
-  lpMount();
+  if (S.view === "letters" && lpDocked()) render(); else lpMount();
   try {
-    const { data: blob, error } = await sb.storage.from("letters").download(letter.file_path);
-    if (error) throw error;
+    const key = `${letter.id}:${letter.file_path}`;
+    let blob = lpFiles.get(key);
+    if (!blob) {
+      const { data, error } = await sb.storage.from("letters").download(letter.file_path);
+      if (error) throw error;
+      blob = data;
+      lpFiles.set(key, blob);
+    }
     const st = S.letterEdit;
     if (!st || st.letter.id !== id) return;
     st.blob = blob;
@@ -1787,10 +1817,18 @@ async function openLetterEditor(id) {
   }
 }
 function closeLetterEditor() {
+  const docked = lpDocked();
   if (S.letterEdit?.objectUrl) URL.revokeObjectURL(S.letterEdit.objectUrl);
   S.letterEdit = null;
   document.querySelector(".lp")?.remove();
   document.body.classList.remove("lp-open");
+  if (docked) render();
+}
+// Step to the previous / next letter in the list.
+function lpStep(d) {
+  const list = sortedLetters(), i = list.findIndex((l) => l.id === S.letterEdit?.letter.id);
+  const next = list[i + d];
+  if (next) openLetterEditor(next.id);
 }
 
 function lpRowHtml(r, i) {
@@ -1806,14 +1844,18 @@ function lpRowHtml(r, i) {
 function lpMount() {
   const st = S.letterEdit;
   if (!st) return;
-  let root = document.querySelector(".lp");
+  const dock = lpDocked() ? document.getElementById("lp-dock") : null;
+  let root = dock ? dock.querySelector(".lp") : document.querySelector("body > .lp");
   if (!root) {
     root = document.createElement("div");
-    root.className = "lp";
-    root.setAttribute("role", "dialog");
-    root.setAttribute("aria-modal", "true");
-    document.body.append(root);
-    document.body.classList.add("lp-open");
+    root.className = dock ? "lp lp-docked" : "lp";
+    if (dock) dock.append(root);
+    else {
+      root.setAttribute("role", "dialog");
+      root.setAttribute("aria-modal", "true");
+      document.body.append(root);
+      document.body.classList.add("lp-open");
+    }
     lpBind(root);
   }
   const editable = st.kind === "docx" || st.kind === "text";
@@ -1821,12 +1863,13 @@ function lpMount() {
   root.setAttribute("aria-label", `Letter: ${st.letter.name}`);
   root.innerHTML = `
     <header class="lp-head">
-      <button class="btn ghost" data-lp="close">← Letters</button>
+      ${lpDocked() ? "" : `<button class="btn ghost" data-lp="close">← Letters</button>`}
       <h2 class="lp-title">${esc(st.letter.name)}</h2>
       <div class="lp-acts">
         ${st.kind === "docx" ? `<button class="btn" data-lp="print" ${st.loading ? "disabled" : ""}><span class="lp-long">Print / save as </span>PDF</button>
           <button class="btn" data-lp="save-copy" ${st.loading ? "disabled" : ""}>Save <span class="lp-long">as new letter</span><span class="lp-short">a copy</span></button>` : ""}
         <button class="btn primary" data-lp="download" ${st.loading || st.error ? "disabled" : ""}>Download</button>
+        ${lpDocked() ? `<button class="btn ghost lp-close" data-lp="close" aria-label="Close the preview">×</button>` : ""}
       </div>
     </header>
     <div class="lp-body ${editable ? "" : "lp-only-preview"}">
@@ -1886,7 +1929,6 @@ function lpBind(root) {
     if (act === "print") return lpPrint();
     if (act === "save-copy") return lpSaveCopy();
   });
-  root.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); closeLetterEditor(); } });
 }
 
 // The edited file, as a Blob.
@@ -1948,7 +1990,19 @@ function lpFit() {
   const need = (page?.offsetWidth ?? 794) + 24, have = box.clientWidth - 8;
   wrap.style.zoom = need > have ? String(have / need) : "";
 }
-window.addEventListener("resize", () => S.letterEdit && lpFit());
+let lpWasDocked = null;
+window.addEventListener("resize", () => {
+  if (!S.letterEdit) return;
+  const d = lpDocked();
+  if (lpWasDocked !== null && d !== lpWasDocked && S.view === "letters") {
+    document.querySelector("body > .lp")?.remove();
+    document.body.classList.remove("lp-open");
+    render();
+    if (!d) { lpMount(); lpRefresh(); }
+  }
+  lpWasDocked = d;
+  lpFit();
+});
 
 const lpFileName = () => {
   const st = S.letterEdit;
@@ -2359,7 +2413,11 @@ document.addEventListener("click", async (e) => {
 });
 
 document.addEventListener("keydown", (e) => {
-  if (S.letterEdit) { if (e.key === "Escape") closeLetterEditor(); return; }
+  if (S.letterEdit) {
+    if (e.key === "Escape") closeLetterEditor();
+    else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !e.target.closest("input, textarea, select")) { e.preventDefault(); lpStep(e.key === "ArrowDown" ? 1 : -1); }
+    return;
+  }
   if (e.key === "Escape" && S.fmenu) return closeFmenu();
   if (e.key === "Escape" && S.imenu) return closeImenu();
   if (e.key === "Escape" && S.drawer) { S.drawer = null; return render(); }
