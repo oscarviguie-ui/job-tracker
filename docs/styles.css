@@ -693,14 +693,6 @@ table.stack tr.cat-head th {
 .letter-meta input { width: 180px; height: 24px; font-size: 12.5px; }
 .letter-meta span { min-width: 0; overflow-wrap: anywhere; } /* long file names wrap instead of widening the page */
 .letter .ext { border: 0; cursor: pointer; font-family: inherit; }
-/* one line per letter on wider screens: name · type · file */
-@media (min-width: 761px) {
-  .letter-main { display: flex; align-items: center; gap: 10px; }
-  .letter-main > input { flex: 0 1 260px; min-width: 120px; }
-  .letter-meta { flex: 1; min-width: 0; flex-wrap: nowrap; gap: 10px; }
-  .letter-meta input { flex: none; width: 170px; }
-  .letter-meta span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
-  .letter-acts { flex: none; }
 }
 .letter-acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 @media (max-width: 760px) {
@@ -842,18 +834,29 @@ body.lp-open { overflow: hidden; }
 .lp-close { width: 32px; padding: 0; font-size: 20px; }
 @media (max-width: 1240px) { .lp-docked .lp-acts .lp-long { display: none; } .lp-docked .lp-acts .lp-short { display: inline; } }
 @media print { main { padding: 0 !important; max-width: none !important; } .letters-split { display: block !important; } .letters-mini, .page-head, .topbar, .lp-docked .lp-head, .lp-docked .lp-edit { display: none !important; } .lp.lp-docked { position: static !important; height: auto !important; border: 0 !important; } }
-/* letters on a phone: two short lines and one row of small buttons */
+/* letters: file icon, full name (editable), full file name underneath */
+.letter .ext { flex: none; width: auto; height: auto; padding: 2px; background: none; border: 0; border-radius: var(--radius-s); display: grid; place-items: center; cursor: pointer; }
+.letter .ext:hover { background: var(--sunk); }
+.file-icon { display: block; flex: none; }
+.letter-main { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.letter-main > input { width: 100%; }
+.letter-file { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; padding-left: 9px; }
+.letter-acts { flex: none; }
+.letter-mini .file-icon { width: 21px; height: 26px; }
+.lm-name { font-size: 13px; font-weight: 600; line-height: 1.3; white-space: normal; overflow-wrap: anywhere; }
+.letters-split { grid-template-columns: 290px minmax(0, 1fr); }
+.lp-row-acts { display: flex; gap: 6px; flex-wrap: wrap; }
+.lp-pages [data-lp-para] { outline: none; cursor: text; border-radius: 2px; }
+.lp-pages [data-lp-para]:hover { background: color-mix(in oklab, var(--focus) 6%, transparent); }
+.lp-pages [data-lp-para]:focus { background: color-mix(in oklab, var(--focus) 10%, transparent); }
+@media print { .lp-pages [data-lp-para] { background: none !important; } }
 @media (min-width: 761px) { .letters { max-width: none; } }
 @media (max-width: 760px) {
-  .letter { flex-wrap: wrap; padding: 8px 10px; gap: 4px 10px; }
-  .letter .ext { width: 30px; height: 30px; font-size: 9.5px; }
+  .letter { flex-wrap: wrap; padding: 8px 10px; gap: 4px 8px; }
   .letter-main { flex: 1 1 calc(100% - 40px); }
-  .letter-main > input { height: 24px; font-size: 13.5px; }
-  .letter-meta { gap: 2px 8px; }
-  .letter-meta input { height: 22px; width: auto; flex: 1 1 150px; font-size: 12px; }
-  .letter-meta { min-width: 0; }
-  .letter-meta span { flex-basis: 100%; max-width: 100%; padding-left: 4px; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .letter-acts { width: 100%; padding-left: 40px; justify-content: flex-start; flex-wrap: nowrap; gap: 4px; }
+  .letter-main > input { height: 26px; font-size: 13.5px; }
+  .letter-file { font-size: 11px; }
+  .letter-acts { width: 100%; padding-left: 38px; justify-content: flex-start; flex-wrap: nowrap; gap: 4px; }
   .letter-acts .btn { height: 26px; font-size: 12px; padding: 0 8px; }
   .letter-acts [data-act="open-letter"] { display: none; }
 }

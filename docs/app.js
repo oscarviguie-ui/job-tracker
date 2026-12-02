@@ -1550,15 +1550,24 @@ function exportCsv() {
 const LETTER_TYPES = ["Energy consulting", "Energy major", "Project finance / banks", "Trading / markets", "Project development", "Other"];
 const fmtSize = (n) => (n == null ? "" : n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`);
 const fileExt = (name = "") => (name.match(/\.([a-z0-9]{1,5})$/i)?.[1] ?? "").toUpperCase();
+// A small page with a coloured band naming the file type (Word blue, PDF red, others grey).
+function fileIcon(fileName) {
+  const ext = (fileExt(fileName) || "").toLowerCase();
+  const [label, color] = ext === "docx" || ext === "doc" ? ["DOC", "#2B579A"] : ext === "pdf" ? ["PDF", "#C4362C"]
+    : ext === "odt" || ext === "rtf" || ext === "pages" ? [ext.toUpperCase().slice(0, 3), "#4F6D8A"] : [(ext || "FILE").toUpperCase().slice(0, 4), "#6B7680"];
+  return `<svg class="file-icon" viewBox="0 0 26 32" width="26" height="32" aria-hidden="true">
+    <path d="M4 1.5h12.5L23 8v21.5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-27a1 1 0 0 1 1-1z" fill="var(--surface)" stroke="var(--faint)"/>
+    <path d="M16.5 1.5V8H23" fill="none" stroke="var(--faint)"/>
+    <rect x="0.5" y="15" width="21" height="10" rx="2" fill="${color}"/>
+    <text x="11" y="22.4" text-anchor="middle" font-size="${label.length > 3 ? 5.6 : 7}" font-weight="700" fill="#fff" font-family="system-ui, -apple-system, Segoe UI, sans-serif">${esc(label)}</text>
+  </svg>`;
+}
 function letterRow(l) {
   return `<div class="letter" data-letter="${l.id}">
-    <button class="ext" data-act="edit-letter" data-id="${l.id}" title="Preview" aria-label="Preview ${esc(l.name)}">${esc(fileExt(l.file_name) || "FILE")}</button>
+    <button class="ext" data-act="edit-letter" data-id="${l.id}" title="Preview" aria-label="Preview ${esc(l.name)}">${fileIcon(l.file_name)}</button>
     <div class="letter-main">
       <input type="text" value="${esc(l.name)}" data-letter-field="name" aria-label="Name">
-      <div class="letter-meta">
-        <input type="text" value="${esc(l.category ?? "")}" data-letter-field="category" list="letter-types" placeholder="Type of role" aria-label="Type of role">
-        <span class="faint small">${esc(l.file_name)} · ${fmtSize(l.file_size)} · ${esc(fmtDate(l.updated_at))}</span>
-      </div>
+      <span class="letter-file">${esc(l.file_name)} <span class="faint">· ${fmtSize(l.file_size)} · ${esc(fmtDate(l.updated_at))}</span></span>
     </div>
     <div class="letter-acts">
       <button class="btn sm primary" data-act="edit-letter" data-id="${l.id}">${/\.docx$/i.test(l.file_name) ? "Preview & edit" : "Preview"}</button>
@@ -1576,8 +1585,8 @@ const lpDocked = () => !!S.letterEdit && matchMedia("(min-width: 1000px)").match
 function letterMini(l) {
   const on = S.letterEdit?.letter.id === l.id;
   return `<button class="letter-mini ${on ? "on" : ""}" data-act="edit-letter" data-id="${l.id}" ${on ? 'aria-current="true"' : ""}>
-    <span class="ext">${esc(fileExt(l.file_name) || "FILE")}</span>
-    <span class="lm-main"><span class="lm-name">${esc(l.name)}</span><span class="lm-meta">${esc(l.category || l.file_name)}</span></span>
+    ${fileIcon(l.file_name)}
+    <span class="lm-name">${esc(l.name)}</span>
   </button>`;
 }
 function lettersView() {
@@ -1592,7 +1601,7 @@ function lettersView() {
     </div>`;
   return `
     <div class="page-head"><div class="grow"><h1>Letters</h1>
-      <p class="sub">Your cover letters, kept privately and reachable from any device. Upload Word, PDF or text files; rename them and tag the type of role they're for. Open a Word letter to preview it, change the company and date in a copy, and download it under a new name.</p></div>
+      <p class="sub">Your CVs and cover letters, kept privately and reachable from any device. Open a Word file to read it and edit a copy right on the page: change the company and date in one go, type anywhere else, then download it, save it as PDF or keep it as a new letter.</p></div>
       <button class="btn primary" data-act="upload-letter">Upload letters</button></div>
     <input type="file" id="letter-file" multiple hidden accept=".docx,.doc,.pdf,.odt,.rtf,.txt,.md,.pages">
     <datalist id="letter-types">${LETTER_TYPES.map((t) => `<option value="${esc(t)}">`).join("")}</datalist>
@@ -1694,18 +1703,24 @@ function closestW(node, name) {
   for (let n = node.parentNode; n; n = n.parentNode) if (n.namespaceURI === W_NS && n.localName === name) return n;
   return null;
 }
+const XML_NS = "http://www.w3.org/XML/1998/namespace";
+// Put `rep` in place of `len` characters at `start` of a paragraph whose text is spread over the runs `ts`. The new
+// text goes into the run where the change starts (so it takes that run's formatting); an insertion right after a
+// word joins the run before it.
 function spliceRuns(ts, start, len, rep) {
-  let pos = 0, left = len, placed = false;
-  for (const t of ts) {
-    const s = t.textContent, end = pos + s.length;
-    if (end > start && left > 0) {
-      const a = Math.max(0, start - pos), b = Math.min(s.length, a + left);
-      t.textContent = s.slice(0, a) + (placed ? "" : rep) + s.slice(b);
-      t.setAttributeNS("http://www.w3.org/XML/1998/namespace", "xml:space", "preserve");
-      left -= b - a; placed = true;
-    } else if (!placed && pos === start && len === 0) { t.textContent = rep + s; placed = true; }
-    pos = end;
-    if (left <= 0 && placed) break;
+  if (!ts.length) return;
+  let pos = 0, i = 0;
+  for (; i < ts.length; i++) { const L = ts[i].textContent.length; if (start < pos + L) break; pos += L; }
+  if (i === ts.length) { i = ts.length - 1; pos -= ts[i].textContent.length; }
+  if (len === 0 && start === pos && i > 0) { i--; pos -= ts[i].textContent.length; }
+  let left = len, first = true;
+  for (let k = i; k < ts.length; k++) {
+    const t = ts[k], s = t.textContent;
+    const a = first ? start - pos : 0, b = Math.min(s.length, a + left);
+    t.textContent = s.slice(0, a) + (first ? rep : "") + s.slice(b);
+    t.setAttributeNS(XML_NS, "xml:space", "preserve");
+    left -= b - a; first = false;
+    if (left <= 0) break;
   }
 }
 function replaceInWordXml(xml, pairs) {
@@ -1765,27 +1780,39 @@ function guessReplacements(text) {
   return rows;
 }
 
+// File name for the edited copy: the company you type takes the old company's place in the name, or the last part
+// of a template's name ("02b_Cover_Letter_Oscar_Viguie_EnergyMajor" → "Cover_Letter_Oscar_Viguie_ENGIE").
 function suggestedFileName(st) {
   const ext = st.ext ? `.${st.ext}` : "";
-  const company = st.rows.find((r) => r.label === "Company" && r.replace.trim())?.replace.trim();
+  const company = st.rows.find((r) => r.label === "Company")?.replace.trim();
+  if (!company) return st.letter.file_name;
+  const us = company.replace(/\s+/g, "_");
   let stem = st.letter.file_name.replace(/\.[^.]+$/, "");
-  for (const r of st.rows) {
-    if (!r.find || !r.replace.trim()) continue;
-    for (const f of [r.find, r.find.replace(/\s+/g, "_"), r.find.replace(/\s+/g, "-")]) stem = stem.split(f).join(r.replace.trim().replace(/\s+/g, f.includes("_") ? "_" : f.includes("-") ? "-" : " "));
-  }
-  if (company && !stem.includes(company) && !stem.includes(company.replace(/\s+/g, "_"))) stem = `Cover_Letter_${company.replace(/\s+/g, "_")}`;
-  return `${stem}${ext}`;
+  const orig = (st.firstRows ?? st.rows).find((r) => r.label === "Company")?.find;
+  for (const o of orig ? [orig.replace(/\s+/g, "_"), orig] : []) if (stem.includes(o)) return stem.split(o).join(o.includes(" ") ? company : us) + ext;
+  stem = stem.replace(/^\d+[a-z]?[_\s-]+/i, "");
+  const parts = stem.split("_");
+  return (parts.length >= 3 ? [...parts.slice(0, -1), us] : [...parts, us]).join("_") + ext;
 }
 
 let lpTimer = null;
-const lpFiles = new Map(); // letter id + file path → the downloaded file, so flicking between letters is instant
+const lpFiles = new Map();  // letter id + file path → the downloaded file
+const lpStates = new Map(); // letter id → its open copy, edits included, kept while the tracker is open
 async function openLetterEditor(id) {
   if (S.letterEdit?.letter.id === id) return;
-  if (S.letterEdit?.objectUrl) URL.revokeObjectURL(S.letterEdit.objectUrl);
+  lpFlush();
   const letter = S.letters.find((x) => x.id === id);
+  const kept = lpStates.get(id);
+  if (kept && kept.letter.file_path === letter.file_path && !kept.error) {
+    kept.letter = letter;
+    S.letterEdit = kept;
+    if (S.view === "letters" && lpDocked()) render(); else { lpMount(); lpRefresh(); }
+    return;
+  }
   const ext = (letter.file_name.match(/\.([a-z0-9]{1,5})$/i)?.[1] ?? "").toLowerCase();
   const kind = ext === "docx" ? "docx" : ext === "pdf" ? "pdf" : ["txt", "md"].includes(ext) ? "text" : "other";
-  S.letterEdit = { letter, ext, kind, rows: [], fileName: letter.file_name, nameTouched: false, blob: null, loading: true };
+  S.letterEdit = { letter, ext, kind, rows: [], fileName: letter.file_name, nameTouched: false, blob: null, loading: true, dirty: new Set() };
+  lpStates.set(id, S.letterEdit);
   if (S.view === "letters" && lpDocked()) render(); else lpMount();
   try {
     const key = `${letter.id}:${letter.file_path}`;
@@ -1804,7 +1831,9 @@ async function openLetterEditor(id) {
       st.zip = await JSZip.loadAsync(blob);
       st.parts = {};
       for (const name of Object.keys(st.zip.files).filter((n) => /^word\/(document|header\d*|footer\d*)\.xml$/.test(n))) st.parts[name] = await st.zip.file(name).async("string");
+      st.base = { ...st.parts };
       st.rows = guessReplacements(wordText(st.parts["word/document.xml"] ?? ""));
+      st.firstRows = st.rows.map((r) => ({ ...r }));
     } else if (kind === "text") {
       st.text = await blob.text();
       st.rows = guessReplacements(st.text);
@@ -1818,7 +1847,7 @@ async function openLetterEditor(id) {
 }
 function closeLetterEditor() {
   const docked = lpDocked();
-  if (S.letterEdit?.objectUrl) URL.revokeObjectURL(S.letterEdit.objectUrl);
+  lpFlush();
   S.letterEdit = null;
   document.querySelector(".lp")?.remove();
   document.body.classList.remove("lp-open");
@@ -1876,11 +1905,13 @@ function lpMount() {
       <aside class="lp-edit">
         ${editable ? `<h3>Change in this copy</h3>
           <div class="lp-rows">${st.rows.map(lpRowHtml).join("")}</div>
-          <button class="btn sm ghost" data-lp="add-row">+ Another change</button>
+          <div class="lp-row-acts"><button class="btn sm ghost" data-lp="add-row">+ Another change</button>
+            ${st.kind === "docx" ? `<button class="btn sm ghost" data-lp="reset">Undo all edits</button>` : ""}</div>
           <datalist id="lp-names">${names.map((n) => `<option value="${esc(n)}">`).join("")}</datalist>` : ""}
         <label class="field lp-file"><span>File name</span><input type="text" value="${esc(st.fileName)}" data-lp-name></label>
-        <p class="faint small">${editable
-          ? "Changes apply to a copy as you type; the stored letter stays as it is. Text is matched exactly, case included."
+        <p class="faint small">${st.kind === "docx"
+          ? "Click anywhere in the letter to type, like in Word: Enter starts a new paragraph, Backspace at the start of one joins it to the one before. The lines above change every match at once. Formatting (bold, fonts, layout) stays as in the file. Everything happens on a copy, kept while the tracker is open; the stored letter doesn't change."
+          : editable ? "Changes apply to a copy as you type; the stored letter stays as it is. Text is matched exactly, case included."
           : st.kind === "pdf" ? "PDFs can't be edited here: upload the Word version to change the text. You can still rename the download."
           : "This kind of file can't be previewed here. You can still download it under a new name."}</p>
       </aside>
@@ -1906,7 +1937,33 @@ function lpBind(root) {
       lpTimer = setTimeout(lpRefresh, 350);
     }
     if (e.target.matches("[data-lp-name]")) { st.fileName = e.target.value; st.nameTouched = true; }
+    const para = e.target.closest?.("[data-lp-para]");
+    if (para) {
+      if (!st.typed) { st.typed = true; }
+      lpBake();
+      st.dirty.add(Number(para.dataset.lpPara));
+    }
   });
+  root.addEventListener("keydown", (e) => {
+    const para = e.target.closest?.("[data-lp-para]");
+    if (!para) return;
+    if ((e.metaKey || e.ctrlKey) && /^[biu]$/i.test(e.key)) return e.preventDefault(); // formatting isn't kept: change it in Word
+    const sel = getSelection(), collapsed = sel.rangeCount && sel.getRangeAt(0).collapsed;
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (!collapsed) document.execCommand("delete");
+      return lpSplit(para);
+    }
+    if (e.key === "Backspace" && collapsed && caretOffset(para) === 0) { e.preventDefault(); return lpJoin(para, -1); }
+    if (e.key === "Delete" && collapsed && caretOffset(para) === normText(para.textContent).length) { e.preventDefault(); return lpJoin(para, 1); }
+  });
+  // Pasting brings in text only, on one line, so the letter's formatting stays intact.
+  root.addEventListener("paste", (e) => {
+    if (!e.target.closest?.("[data-lp-para]")) return;
+    e.preventDefault();
+    document.execCommand("insertText", false, (e.clipboardData?.getData("text/plain") ?? "").replace(/\s*\n\s*/g, " "));
+  });
+  root.addEventListener("drop", (e) => { if (e.target.closest?.("[data-lp-para]")) e.preventDefault(); });
   root.addEventListener("click", async (e) => {
     const b = e.target.closest("[data-lp]");
     if (!b) return;
@@ -1925,10 +1982,155 @@ function lpBind(root) {
       lpMount();
       return lpRefresh();
     }
+    if (act === "reset") {
+      if (!confirm("Undo every edit to this copy and start again from the stored letter?")) return;
+      st.base = { ...st.parts }; st.rows = st.firstRows.map((r) => ({ ...r })); st.dirty.clear(); st.fileName = st.letter.file_name; st.nameTouched = false;
+      lpMount();
+      return lpRefresh();
+    }
     if (act === "download") return lpDownload();
     if (act === "print") return lpPrint();
     if (act === "save-copy") return lpSaveCopy();
   });
+}
+
+// ── typing straight into the letter ──
+// Each paragraph on the page is tied to its paragraph in the Word file. Typing rewrites only the characters that
+// changed, so the rest of the paragraph keeps its formatting; Enter splits a paragraph and Backspace at its start
+// joins it to the one before (both redraw the page). Bold, fonts and layout aren't editable here: use Word for those.
+const normText = (t) => t.replace(/\u00a0/g, " ");
+const bodyParas = (doc) => {
+  const body = doc.getElementsByTagNameNS(W_NS, "body")[0];
+  return body ? [...body.getElementsByTagNameNS(W_NS, "p")].filter((p) => !closestW(p, "txbxContent")) : [];
+};
+const paraRuns = (p) => [...p.getElementsByTagNameNS(W_NS, "t")].filter((t) => closestW(t, "p") === p);
+const paraText = (p) => paraRuns(p).map((t) => t.textContent).join("");
+function lpEditable(pages) {
+  const st = S.letterEdit;
+  const doc = new DOMParser().parseFromString(st.shown["word/document.xml"], "application/xml");
+  const texts = bodyParas(doc).map((p) => normText(paraText(p)));
+  let j = 0;
+  for (const el of pages.querySelectorAll("section.lpx article p")) {
+    const t = normText(el.textContent);
+    let k = j;
+    while (k < texts.length && k < j + 6 && texts[k] !== t) k++;
+    if (k < texts.length && texts[k] === t) {
+      el.dataset.lpPara = k;
+      el.contentEditable = "true";
+      el.spellcheck = true;
+      j = k + 1;
+    }
+  }
+}
+// Before the first typed change, the find → replace lines are written into the copy, and each line then looks for
+// its new text (so you can still change the company again afterwards).
+function lpBake() {
+  const st = S.letterEdit;
+  if (!st.rows.some((r) => r.find && r.replace !== "" && r.find !== r.replace)) return;
+  st.base = { ...st.shown };
+  st.rows.forEach((r, i) => {
+    if (r.find && r.replace !== "") {
+      r.find = r.replace;
+      const f = document.querySelectorAll(".lp [data-lp-find]")[i];
+      if (f) f.value = r.find;
+    }
+  });
+}
+function lpDocXml(fn) {
+  const st = S.letterEdit;
+  const doc = new DOMParser().parseFromString(st.base["word/document.xml"], "application/xml");
+  const out = fn(doc, bodyParas(doc));
+  const decl = st.base["word/document.xml"].match(/^<\?xml[^>]*\?>\s*/)?.[0] ?? "";
+  st.base["word/document.xml"] = st.shown["word/document.xml"] = decl + new XMLSerializer().serializeToString(doc).replace(/^<\?xml[^>]*\?>\s*/, "");
+  return out;
+}
+function setParaText(doc, p, text) {
+  const ts = paraRuns(p), old = ts.map((t) => t.textContent).join("");
+  if (old === text) return;
+  if (!ts.length) {
+    const r = doc.createElementNS(W_NS, "w:r"), t = doc.createElementNS(W_NS, "w:t");
+    t.setAttributeNS(XML_NS, "xml:space", "preserve");
+    t.textContent = text;
+    r.append(t);
+    p.append(r);
+    return;
+  }
+  let a = 0, b = 0;
+  while (a < old.length && a < text.length && old[a] === text[a]) a++;
+  while (b < old.length - a && b < text.length - a && old[old.length - 1 - b] === text[text.length - 1 - b]) b++;
+  spliceRuns(ts, a, old.length - a - b, text.slice(a, text.length - b));
+}
+// Write what was typed on the page into the copy.
+function lpFlush() {
+  const st = S.letterEdit;
+  if (!st?.dirty?.size) return;
+  const pages = document.querySelector(".lp .lp-pages");
+  const idx = [...st.dirty];
+  st.dirty.clear();
+  if (!pages) return;
+  lpDocXml((doc, ps) => {
+    for (const i of idx) {
+      const el = pages.querySelector(`[data-lp-para="${i}"]`);
+      if (el && ps[i]) setParaText(doc, ps[i], normText(el.textContent));
+    }
+  });
+}
+function caretOffset(el) {
+  const sel = getSelection();
+  if (!sel.rangeCount) return 0;
+  const r = sel.getRangeAt(0), pre = document.createRange();
+  pre.selectNodeContents(el);
+  pre.setEnd(r.startContainer, r.startOffset);
+  return pre.toString().length;
+}
+function placeCaret(i, off) {
+  const el = document.querySelector(`.lp [data-lp-para="${i}"]`);
+  if (!el) return;
+  el.focus();
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  let n, left = off, node = null, at = 0;
+  while ((n = walker.nextNode())) { if (left <= n.length) { node = n; at = left; break; } left -= n.length; }
+  const r = document.createRange();
+  if (node) r.setStart(node, at); else { r.selectNodeContents(el); r.collapse(false); }
+  r.collapse(true);
+  const sel = getSelection();
+  sel.removeAllRanges();
+  sel.addRange(r);
+}
+const sectPr = (p) => [...(p.getElementsByTagNameNS(W_NS, "pPr")[0]?.children ?? [])].find((c) => c.localName === "sectPr");
+async function lpSplit(el) {
+  const i = Number(el.dataset.lpPara), off = caretOffset(el);
+  lpBake();
+  lpFlush();
+  lpDocXml((doc, ps) => {
+    const p = ps[i], twin = p.cloneNode(true);
+    p.parentNode.insertBefore(twin, p.nextSibling);
+    sectPr(p)?.remove(); // a section ends after the second half, not the first
+    const len = paraText(p).length;
+    spliceRuns(paraRuns(p), off, len - off, "");
+    spliceRuns(paraRuns(twin), 0, off, "");
+  });
+  await lpRefresh();
+  placeCaret(i + 1, 0);
+}
+async function lpJoin(el, dir) {
+  const i = Number(el.dataset.lpPara), a = dir < 0 ? i - 1 : i, b = a + 1;
+  let ok = false, caret = 0;
+  lpBake();
+  lpFlush();
+  lpDocXml((doc, ps) => {
+    const p = ps[a], q = ps[b];
+    if (!p || !q || p.parentNode !== q.parentNode) return;
+    caret = paraText(p).length;
+    const qs = sectPr(q);
+    for (const c of [...q.childNodes]) if (c.localName !== "pPr") p.append(c);
+    if (qs) (p.getElementsByTagNameNS(W_NS, "pPr")[0] ?? p.insertBefore(doc.createElementNS(W_NS, "w:pPr"), p.firstChild)).append(qs);
+    q.remove();
+    ok = true;
+  });
+  if (!ok) return;
+  await lpRefresh();
+  placeCaret(a, caret);
 }
 
 // The edited file, as a Blob.
@@ -1937,9 +2139,12 @@ async function lpEdited() {
   // A line with nothing to put in yet only counts its matches; it doesn't delete them.
   const pairs = st.rows.filter((r) => r.find).map((r) => ({ find: r.find, replace: r.replace, countOnly: r.replace === "" }));
   if (st.kind === "docx") {
+    lpFlush();
     const counts = st.rows.map(() => 0);
-    for (const [name, xml] of Object.entries(st.parts)) {
+    st.shown = {};
+    for (const [name, xml] of Object.entries(st.base)) {
       const out = replaceInWordXml(xml, pairs);
+      st.shown[name] = out.xml;
       st.zip.file(name, out.xml);
       let k = 0;
       st.rows.forEach((r, i) => { if (r.find) counts[i] += out.counts[k++]; });
@@ -1971,7 +2176,8 @@ async function lpRefresh() {
   if (st.kind === "docx") {
     const { docx } = await loadLetterLibs();
     const scroll = root.querySelector(".lp-preview").scrollTop;
-    await docx.renderAsync(blob, pages, undefined, { className: "lpx", inWrapper: true, ignoreLastRenderedPageBreak: false, experimental: false });
+    await docx.renderAsync(blob, pages, undefined, { className: "lpx", inWrapper: true, ignoreLastRenderedPageBreak: true, experimental: false });
+    lpEditable(pages);
     lpFit();
     root.querySelector(".lp-preview").scrollTop = scroll;
   } else if (st.kind === "pdf") {
@@ -2414,8 +2620,9 @@ document.addEventListener("click", async (e) => {
 
 document.addEventListener("keydown", (e) => {
   if (S.letterEdit) {
-    if (e.key === "Escape") closeLetterEditor();
-    else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !e.target.closest("input, textarea, select")) { e.preventDefault(); lpStep(e.key === "ArrowDown" ? 1 : -1); }
+    const typing = e.target.closest?.("input, textarea, select, [contenteditable]");
+    if (e.key === "Escape") typing ? e.target.blur() : closeLetterEditor();
+    else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !typing) { e.preventDefault(); lpStep(e.key === "ArrowDown" ? 1 : -1); }
     return;
   }
   if (e.key === "Escape" && S.fmenu) return closeFmenu();
