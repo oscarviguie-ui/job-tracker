@@ -172,7 +172,7 @@ function shell(content) {
       </nav>
       <div class="spacer"></div>
     </div></header>
-    <main id="main" class="${S.view === "applications" || (S.view === "letters" && lpDocked()) ? "wide" : ""}">${content}</main>
+    <main id="main" class="wide">${content}</main>
   </div>${S.drawer ? drawerHtml() : ""}`;
 }
 
@@ -225,6 +225,15 @@ function bindAuth() {
   });
 }
 
+// ───────────────────────────── page header ─────────────────────────────
+// Every tab opens the same way as Applications: the title, its main control, and the numbers that matter, on one line.
+function pageHead(title, control = "", stats = [], extra = "", tail = "") {
+  const dt = (label, short) => `<dt>${short ? `<span class="l-long">${label}</span><span class="l-short">${short}</span>` : label}</dt>`;
+  const dl = stats.length ? `<dl class="ratios${stats.length === 1 && !tail ? " one" : ""}">${stats.map(([n, label, attrs = "", cls = "", short = ""]) =>
+    attrs ? `<button type="button" class="stat ${cls}" ${attrs}>${dt(label, short)}<dd>${n}</dd></button>` : `<div class="${cls}">${dt(label, short)}<dd>${n}</dd></div>`).join("")}${tail}</dl>` : "";
+  return `<div class="log-head"><h1>${title}</h1>${control}${dl}${extra}</div>`;
+}
+
 // ───────────────────────────── inbox ─────────────────────────────
 function inboxView() {
   const tabs = [["new", "New for you"], ["all", "All open postings"], ["dismissed", "Dismissed"]];
@@ -244,29 +253,25 @@ function inboxView() {
     let lastDay = "";
     body = `<div class="feed" id="feed">${rows.map((p, i) => {
       const dayKey = String(p.posted_sort ?? "").slice(0, 10);
-      const head = dayKey !== lastDay ? `<div class="day-head">Posted ${esc(dayLabel(dayKey))}</div>` : "";
+      const head = dayKey !== lastDay ? `<div class="day-head">${esc(dayLabel(dayKey).replace(/^on /, "")).replace(/^./, (c) => c.toUpperCase())}</div>` : "";
       lastDay = dayKey;
       return head + postingRow(p, i);
     }).join("")}</div>
     ${S.inboxTotal > rows.length ? `<p class="faint small feed-more">Showing the newest ${rows.length} of ${S.inboxTotal}. Narrow the filters to see the rest.</p>` : ""}`;
   }
-  const title = S.inboxTab === "new" ? `${S.newCount} new ${S.newCount === 1 ? "posting" : "postings"}` : S.inboxTab === "all" ? "All open postings" : "Dismissed";
+  const short = { new: "New", all: "All", dismissed: "Dismissed" };
+  const tabsHtml = `<div class="seg" role="group" aria-label="Which postings">${tabs.map(([id, l]) => `<button data-inbox-tab="${id}" aria-pressed="${S.inboxTab === id}"><span class="l-long">${l}</span><span class="l-short">${short[id]}</span>${id === "new" && S.newCount ? ` <b class="seg-n">${S.newCount}</b>` : ""}</button>`).join("")}</div>`;
+  const todayN = rows.filter((p) => String(p.posted_sort ?? "").slice(0, 10) === today()).length;
+  const stats = S.inboxTab === "new" ? [[S.newCount, "new"], [todayN, "posted today", "", "", "today"], [esc(relTime(lastRun())), "last check", "", "", "checked"]] : [[S.inboxTotal, S.inboxTab === "all" ? "open" : "dismissed"]];
+  const dismissAll = S.inboxTab === "new" && rows.length ? `Dismiss ${filtered ? "these" : "all"} ${rows.length}` : "";
   return `
-    <div class="page-head">
-      <div class="grow">
-        <h1>${title}</h1>
-        <p class="sub">${S.inboxTab === "new" ? "Postings from the companies you watch that match your keywords, newest first. Track the ones worth applying to; dismiss the rest." : S.inboxTab === "all" ? "Every open posting from the companies you watch, matching your keywords or not." : "Postings you dismissed. Restore one to put it back in New."}</p>
-      </div>
-      ${S.inboxTab === "new" && rows.length ? `<button class="btn" data-act="dismiss-visible">Dismiss ${filtered ? "these" : "all"} ${rows.length}</button>` : ""}
-    </div>
-    <div class="toolbar">
-      <div class="seg" role="group" aria-label="Which postings">${tabs.map(([id, l]) => `<button data-inbox-tab="${id}" aria-pressed="${S.inboxTab === id}">${l}</button>`).join("")}</div>
-      <input class="search" type="search" id="inbox-q" placeholder="Search titles and companies" value="${esc(S.inboxQuery)}">
-      <span class="faint small hide-m">Keys: j / k to move, o to open, t to track, d to dismiss</span>
-    </div>
-    <div class="ifilters" role="group" aria-label="Filters">
-      ${IDIMS.map((d) => inboxChip(d)).join("")}
-      ${filtered ? `<span class="ifilters-count">${S.inboxTotal} ${S.inboxTotal === 1 ? "posting" : "postings"}</span><button type="button" class="linklike" data-act="clear-inbox-filters">Clear filters</button>` : ""}
+    ${pageHead("Inbox", tabsHtml, stats, "", dismissAll ? `<button class="linklike dl-act show-m" data-act="dismiss-visible">${dismissAll}</button>` : "")}
+    <div class="toolbar ibar">
+      <input class="search" type="search" id="inbox-q" placeholder="Search titles and companies" value="${esc(S.inboxQuery)}" title="Keys: j / k to move, o to open, t to track, d to dismiss">
+      <div class="ifilters" role="group" aria-label="Filters">${IDIMS.map((d) => inboxChip(d)).join("")}</div>
+      ${filtered ? `<span class="ifilters-count">${S.inboxTotal}</span><button type="button" class="linklike" data-act="clear-inbox-filters">Clear</button>` : ""}
+      <span class="spacer"></span>
+      ${dismissAll ? `<button class="btn sm ghost hide-m" data-act="dismiss-visible">${dismissAll}</button>` : ""}
     </div>
     ${body}`;
 }
@@ -290,21 +295,22 @@ function postingRow(p, i) {
   return `<div class="post ${i === S.cursor ? "active" : ""}" data-i="${i}" data-posting="${p.id}">
     <div class="post-body">
       <a class="post-title" href="${safeUrl(p.url)}" target="_blank" rel="noopener">${esc(p.title)}</a>
+      <span class="post-age">${!p.baseline && S.inboxTab === "new" ? `<i class="new-dot" title="New listing"></i>` : ""}${esc(p.posted_at ? postedAgo(p.posted_at).replace(" ago", "") : postedAgo(String(p.first_seen).slice(0, 10)).replace(" ago", ""))}</span>
       <div class="post-meta">
         <span class="company">${logoHtml(p.companies?.name, "sm")}${esc(p.companies?.name)}</span>
         ${KIND_LABEL[p.kind] ? `<span class="tag kind-${esc(p.kind)}">${KIND_LABEL[p.kind]}</span>` : ""}
         ${p.location ? `<span>${esc(p.location)}</span>` : ""}
         ${p._starts ? `<span class="p-start${flag ? ` start-${flag.kind}` : ""}"${flag ? ` title="${esc(flag.why)}"` : ""}>Starts ${esc(p._starts)}</span>` : ""}
-        ${p.posted_at ? `<span>Posted ${esc(postedAgo(p.posted_at))}</span>` : `<span title="This board doesn't publish posting dates">First seen ${esc(postedAgo(String(p.first_seen).slice(0, 10)))}</span>`}
+        ${p.posted_at ? `<span class="p-posted">Posted ${esc(postedAgo(p.posted_at))}</span>` : `<span class="p-posted" title="This board doesn't publish posting dates">First seen ${esc(postedAgo(String(p.first_seen).slice(0, 10)))}</span>`}
         ${!p.baseline && S.inboxTab === "new" ? `<span class="tag new">New listing</span>` : ""}
         ${!p.is_open ? `<span class="tag closed">Closed</span>` : ""}
         ${!p.matched && S.inboxTab !== "new" ? `<span class="tag">Outside your keywords</span>` : ""}
       </div>
     </div>
     <div class="post-actions">
-      ${p.url ? `<a class="btn sm" href="${safeUrl(p.url)}" target="_blank" rel="noopener" title="${esc(p.url)}">${ICON_OPEN}<span>Open ad</span><span class="post-host">${esc(hostOf(p.url))}</span></a>` : ""}
-      ${tracked ? `<span class="tag">Tracked</span>` : `<button class="btn sm primary" data-act="track" data-id="${p.id}">Track <kbd>t</kbd></button>`}
-      ${p.state === "new" ? `<button class="btn sm" data-act="dismiss" data-id="${p.id}">Dismiss <kbd>d</kbd></button>` : ""}
+      ${p.url ? `<a class="icon-btn" href="${safeUrl(p.url)}" target="_blank" rel="noopener" title="Open the ad on ${esc(hostOf(p.url))} (o)" aria-label="Open the ad">${ICON_OPEN}</a>` : ""}
+      ${tracked ? `<span class="tag">Tracked</span>` : `<button class="btn sm primary" data-act="track" data-id="${p.id}" title="Add to Applications (t)">Track</button>`}
+      ${p.state === "new" ? `<button class="icon-btn" data-act="dismiss" data-id="${p.id}" title="Dismiss (d)" aria-label="Dismiss">${ICON_X}</button>` : ""}
       ${p.state === "dismissed" ? `<button class="btn sm" data-act="restore" data-id="${p.id}">Restore</button>` : ""}
     </div>
   </div>`;
@@ -910,6 +916,10 @@ const statusSelect = (a) => `<select class="status-pill tone-${rowTone(a)}" data
   STATUSES.filter((x) => !x.legacy || x.id === a.status).map((x) => `<option value="${x.id}" ${x.id === a.status ? "selected" : ""}>${x.label}</option>`).join("")}</select>`;
 const dateBtn = (a, field, empty = "") =>
   `<button type="button" class="date-btn ${a[field] ? "" : "is-empty"}" data-date="${field}" title="Change the date">${a[field] ? esc(shortDate(a[field])) : empty}</button>`;
+const ICON_PEN = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg>`;
+const ICON_X = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>`;
+const ICON_MORE = `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>`;
+const ICON_DOWN = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>`;
 const ICON_OPEN = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>`;
 function replyHtml(a) {
   if (a.responded) {
@@ -1378,11 +1388,14 @@ function companiesView() {
   const seg = [["all", "All", cos.length], ["watched", "Watched", cos.length - off], ["manual", "Open by hand", manual], ["failed", "Check failed", bad], ["paused", "Not watched", off]];
   const groups = sectors.map((sec) => [sec, shown.filter((c) => (c.category ?? "") === sec).sort((x, y) => x.name.localeCompare(y.name, "fr", { sensitivity: "base" }))]).filter(([, l]) => l.length);
   const links = S.coLayout === "links";
+  const busy = cos.some((c) => ["queued", "running"].includes(c.last_status));
   const vis = visited();
   const row = (c) => `<tr class="${c.active ? "" : "off"}" data-co-row="${c.id}">
       <td class="w-check"><input type="checkbox" data-watch="${c.id}" ${c.active ? "checked" : ""} aria-label="Watch ${esc(c.name)}"></td>
       <td class="co"><span class="co-cell">${logoHtml(c.name, "sm")}<span class="co-name">${esc(c.name)}</span></span>
-        <span class="co-sub">${careersLink(c)}${companyHealth(c)}${failed(c) && c.last_error ? `<span class="step-note err">${esc(plainError(c.last_error))}</span>` : ""}</span></td>
+        <span class="co-sub"><span class="cs-link">${careersLink(c)}</span><span class="cs-read">${esc(ATS_LABEL[c.ats] ?? c.ats)}</span>
+          <span class="cs-status">${companyHealth(c)}</span><span class="cs-when">${c.active && auto(c) && c.last_run_at && !["queued", "running"].includes(c.last_status) ? esc(relTime(c.last_run_at)) : ""}</span>
+          ${failed(c) && c.last_error ? `<span class="step-note err">${esc(plainError(c.last_error))}</span>` : ""}</span></td>
       <td class="step hide-m">${careersLink(c)}</td>
       <td class="step hide-m">${readerCell(c)}</td>
       <td class="step check hide-m">${checkCell(c)}</td>
@@ -1391,7 +1404,8 @@ function companiesView() {
       <td class="flag hide-m"><input type="checkbox" data-co-flag="in_field" data-id="${c.id}" ${c.in_field ? "checked" : ""} aria-label="Every role at ${esc(c.name)} is in my field"></td>
       <td class="row-actions-cell"><div class="row-actions">
         ${auto(c) && c.active ? `<button class="btn sm ghost" data-act="run-one" data-id="${c.id}" ${["queued", "running"].includes(c.last_status) ? "disabled" : ""}>Check now</button>` : ""}
-        <button class="btn sm ghost" data-act="edit-company" data-id="${c.id}">Edit</button>
+        <button class="btn sm ghost hide-m" data-act="edit-company" data-id="${c.id}">Edit</button>
+        <button class="icon-btn show-m" data-act="edit-company" data-id="${c.id}" title="Edit" aria-label="Edit ${esc(c.name)}">${ICON_PEN}</button>
       </div></td>
     </tr>`;
   const tile = (c) => {
@@ -1408,17 +1422,10 @@ function companiesView() {
   const step = (n, title, body, state) => `<li class="add-step ${state}"><span class="add-n">${n}</span><div class="add-b"><b>${title}</b>${body}</div></li>`;
   const found = d && !d.loading && d.ok, tried = d && !d.loading;
   return `
-    <div class="page-head">
-      <div class="grow"><h1>Companies</h1><p class="sub">Every careers page you follow, in one place. The app reads what it can each morning and sends new matches to your inbox; open the rest from here.</p></div>
-      <button class="btn" data-act="run-all" ${cos.some((c) => ["queued", "running"].includes(c.last_status)) ? "disabled" : ""}>${cos.some((c) => ["queued", "running"].includes(c.last_status)) ? "Checking…" : "Check all now"}</button>
-      <button class="btn ${S.coAdd || d ? "" : "primary"}" data-act="toggle-add">${S.coAdd || d ? "Close" : "Add a company"}</button>
-    </div>
-    <div class="co-stats" role="group" aria-label="Show">
-      ${stat("watched", read, "read automatically every morning")}
-      ${stat("failed", bad, bad === 1 ? "check failed last time" : "checks failed last time")}
-      ${stat("manual", manual, "to open by hand")}
-      <a href="#inbox"><b>${matches}</b><span>open postings match your keywords</span></a>
-    </div>
+    ${pageHead("Companies", `<div class="seg" role="group" aria-label="Layout"><button data-co-layout="table" aria-pressed="${!links}">Table</button><button data-co-layout="links" aria-pressed="${links}">Careers pages</button></div>`,
+      [[cos.length, "companies", `data-co-show="all" aria-pressed="${S.coShow === "all"}"`], [read, "read automatically", `data-co-show="watched" aria-pressed="${S.coShow === "watched"}"`, "", "automatic"],
+       [bad, "failed", `data-co-show="failed" aria-pressed="${S.coShow === "failed"}"`, bad ? "bad" : ""], [manual, "by hand", `data-co-show="manual" aria-pressed="${S.coShow === "manual"}"`],
+       [matches, "matching postings", "", "hide-m"]])}
     ${S.coAdd || d ? `<form class="panel panel-pad" id="add-company" style="margin-bottom:18px"><ol class="add-steps">
       ${step(1, "Name and careers page", `<div class="add-company">
           <label class="field"><span>Company</span><input type="text" name="name" placeholder="e.g. Engie" required value="${esc(d?.name ?? "")}"></label>
@@ -1450,9 +1457,8 @@ function companiesView() {
       </div>
       ${S.coSectors.length || S.coShow !== "all" || q ? `<span class="co-count">${shown.length} of ${cos.length}</span><button type="button" class="linklike" data-act="co-clear">Clear</button>` : ""}
       <div class="spacer"></div>
-      <div class="seg" role="group" aria-label="Layout">
-        <button data-co-layout="table" aria-pressed="${!links}">Table</button><button data-co-layout="links" aria-pressed="${links}">Careers pages</button>
-      </div>
+      <button class="btn" data-act="run-all" ${busy ? "disabled" : ""}>${busy ? "Checking…" : `<span class="l-long">Check all now</span><span class="l-short">Check all</span>`}</button>
+      <button class="btn ${S.coAdd || d ? "" : "primary"}" data-act="toggle-add">${S.coAdd || d ? "Close" : `<span class="l-long">Add a company</span><span class="l-short">+ Add</span>`}</button>
     </div>
     ${links ? `<div class="cp-hub">${groups.map(([sec, list]) => `<section><h3>${esc(sec || "No sector")} <span>${list.length}</span></h3>
         <div class="cp-grid">${list.map(tile).join("")}</div></section>`).join("")}
@@ -1567,29 +1573,28 @@ function chipEditor(name, values, placeholder) {
 function settingsView() {
   const s = S.settings;
   return `
-    <div class="page-head"><div class="grow"><h1>Settings</h1>
-      <p class="sub">A posting reaches your inbox when its title names your field and your level, avoids the hidden words, and is in one of your locations (or a relocation city, for big companies). Matching ignores case and accents. A keyword matches the start of a word (“analyst” also matches “analystes”); put it in double quotes to match the whole word only: <code>"market"</code> skips “marketing”.</p></div></div>
-    <form id="settings-form" class="settings-grid">
-      <section><h2>Field: titles mentioning any of</h2>${chipEditor("include_keywords", s.include_keywords, "Add a keyword and press Enter")}
-        <p class="faint small" style="margin:0">Skipped for companies marked “every role here is in my field”. Leave empty to accept any field.</p></section>
-      <section><h2>Level: and any of</h2>${chipEditor("role_keywords", s.role_keywords ?? [], "Add a keyword and press Enter")}
-        <p class="faint small" style="margin:0">Leave empty to accept any level.</p></section>
-      <section><h2>Hide titles containing</h2>${chipEditor("exclude_keywords", s.exclude_keywords, "Add a keyword and press Enter")}</section>
-      <section><h2>Locations: any company</h2>${chipEditor("locations", s.locations, "Add a city, region or country")}
-        <p class="faint small" style="margin:0">Postings without a location are always kept.</p></section>
-      <section><h2>Relocation cities: big companies only</h2>${chipEditor("relocation_locations", s.relocation_locations ?? [], "Add a city or country")}
-        <p class="faint small" style="margin:0">Places you'd move to for a big company. Mark companies as big on the Companies page.</p></section>
-      <section><h2>When you can start</h2>
-        <div class="window-fields">
+    ${pageHead("Settings", `<button type="button" class="linklike" data-act="how-matching">${S.howMatching ? "Hide how matching works" : "How matching works"}</button>`)}
+    ${S.howMatching ? `<p class="how-note">A posting reaches your inbox when its title names your field and your level, avoids the hidden words, and is in one of your locations (or a relocation city, for big companies). Matching ignores case and accents. A keyword matches the start of a word (“analyst” also matches “analystes”); put it in double quotes to match the whole word only: <code>"market"</code> skips “marketing”.</p>` : ""}
+    <form id="settings-form" class="settings">
+      <section class="set-group"><h2>What counts as a match</h2>
+      <div class="set-row"><div class="set-label"><b>Field</b><p>Titles mentioning any of these. Skipped for companies marked “every role here is in my field”.</p></div><div class="set-field">${chipEditor("include_keywords", s.include_keywords, "Add a keyword and press Enter")}</div></div>
+      <div class="set-row"><div class="set-label"><b>Level</b><p>And any of these. Leave empty to accept any level.</p></div><div class="set-field">${chipEditor("role_keywords", s.role_keywords ?? [], "Add a keyword and press Enter")}</div></div>
+      <div class="set-row"><div class="set-label"><b>Hide</b><p>Titles containing any of these never show.</p></div><div class="set-field">${chipEditor("exclude_keywords", s.exclude_keywords, "Add a keyword and press Enter")}</div></div>
+      </section>
+      <section class="set-group"><h2>Where</h2>
+      <div class="set-row"><div class="set-label"><b>Locations</b><p>Any company. Postings without a location are always kept.</p></div><div class="set-field">${chipEditor("locations", s.locations, "Add a city, region or country")}</div></div>
+      <div class="set-row"><div class="set-label"><b>Relocation cities</b><p>Big companies only. Mark companies as big on the Companies page.</p></div><div class="set-field">${chipEditor("relocation_locations", s.relocation_locations ?? [], "Add a city or country")}</div></div>
+      </section>
+      <section class="set-group"><h2>When</h2>
+      <div class="set-row"><div class="set-label"><b>Start window</b><p>Rows still in progress whose start falls outside these months are flagged in Applications.</p></div><div class="set-field"><div class="window-fields">
           <label class="field"><span>Earliest start</span><input type="month" name="available_from" value="${esc((s.available_from ?? "").slice(0, 7))}"></label>
           <label class="field"><span>Latest start</span><input type="month" name="available_until" value="${esc((s.available_until ?? "").slice(0, 7))}"></label>
-        </div>
-        <p class="faint small" style="margin:0">Rows you're still working on whose start date falls outside these months are flagged in the log. Leave empty to flag nothing.</p></section>
-      <section style="max-width:340px"><label class="field"><span>Flag applications with no reply after (days)</span>
-        <input type="number" name="follow_up_days" min="1" max="120" value="${s.follow_up_days}"></label></section>
-      <div class="toolbar"><button class="btn primary" type="submit">Save filters</button><span class="faint small">Saving re-checks every stored posting against the new filters.</span></div>
+        </div></div></div>
+      <div class="set-row"><div class="set-label"><b>Follow up after</b><p>Flag applications with no reply after this many days.</p></div><div class="set-field"><input type="number" name="follow_up_days" min="1" max="120" value="${s.follow_up_days}" style="max-width:120px" aria-label="Days before a follow-up"></div></div>
+      </section>
+      <div class="set-save"><button class="btn primary" type="submit">Save</button><span class="faint small">Saving re-checks every stored posting against these filters.</span></div>
     </form>
-    <div class="panel panel-pad" style="max-width:820px;margin-top:30px;display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+    <div class="panel panel-pad set-account">
       <div style="flex:1"><b>Signed in</b><div class="muted small">${esc(S.user.email)}</div></div>
       <button class="btn" data-act="export">Download applications (CSV)</button>
       <button class="btn ghost" data-act="sign-out">Sign out</button>
@@ -1649,14 +1654,19 @@ function letterRow(l) {
     <button class="ext" data-act="edit-letter" data-id="${l.id}" title="Preview" aria-label="Preview ${esc(l.name)}">${fileIcon(l.file_name)}</button>
     <div class="letter-main">
       <input type="text" value="${esc(l.name)}" data-letter-field="name" aria-label="Name">
-      <span class="letter-file">${esc(l.file_name)} <span class="faint">· ${fmtSize(l.file_size)} · ${esc(fmtDate(l.updated_at))}</span></span>
+      <span class="letter-file">${esc(l.file_name)} <span class="faint lf-meta">· ${fmtSize(l.file_size)} · ${esc(fmtDate(l.updated_at))}</span></span>
+      <span class="letter-when">${esc(fmtDate(l.updated_at))}</span>
     </div>
     <div class="letter-acts">
-      <button class="btn sm primary" data-act="edit-letter" data-id="${l.id}">${/\.docx$/i.test(l.file_name) ? "Preview & edit" : "Preview"}</button>
-      <button class="btn sm" data-act="download-letter" data-id="${l.id}">Download</button>
-      <button class="btn sm ghost" data-act="open-letter" data-id="${l.id}">Open file</button>
-      <button class="btn sm ghost" data-act="replace-letter" data-id="${l.id}">Replace</button>
-      <button class="btn sm ghost danger" data-act="delete-letter" data-id="${l.id}">Delete</button>
+      <button class="btn sm" data-act="edit-letter" data-id="${l.id}">${/\.docx$/i.test(l.file_name) ? `<span class="l-long">Open & edit</span><span class="l-short">Open</span>` : "Open"}</button>
+      <button class="icon-btn" data-act="download-letter" data-id="${l.id}" title="Download" aria-label="Download">${ICON_DOWN}</button>
+      <div class="co-dd">
+        <button class="icon-btn" data-letter-menu="${l.id}" title="More" aria-label="More actions" aria-expanded="${S.letterMenu === l.id}">${ICON_MORE}</button>
+        ${S.letterMenu === l.id ? `<div class="co-pop right" role="menu">
+          <button type="button" class="co-opt plain" data-act="open-letter" data-id="${l.id}" role="menuitem">Open the original file</button>
+          <button type="button" class="co-opt plain" data-act="replace-letter" data-id="${l.id}" role="menuitem">Replace with a new version</button>
+          <hr><button type="button" class="co-opt plain danger" data-act="delete-letter" data-id="${l.id}" role="menuitem">Delete</button></div>` : ""}
+      </div>
     </div>
   </div>`;
 }
@@ -1673,8 +1683,7 @@ function letterMini(l) {
 }
 function lettersView() {
   if (lpDocked()) return `
-    <div class="page-head"><div class="grow"><h1>Letters</h1></div>
-      <button class="btn sm" data-act="upload-letter">Upload</button></div>
+    ${pageHead("Letters", "", [[S.letters.length, S.letters.length === 1 ? "file" : "files"]], `<button class="btn" data-act="upload-letter">Upload</button>`)}
     <input type="file" id="letter-file" multiple hidden accept=".docx,.doc,.pdf,.odt,.rtf,.txt,.md,.pages">
     <div class="letters-split">
       <nav class="panel letters-mini" aria-label="Letters">${sortedLetters().map(letterMini).join("")}
@@ -1682,9 +1691,7 @@ function lettersView() {
       <div id="lp-dock"></div>
     </div>`;
   return `
-    <div class="page-head"><div class="grow"><h1>Letters</h1>
-      <p class="sub">Your CVs and cover letters, kept privately and reachable from any device. Open a Word file to read it and edit a copy right on the page: change the company and date in one go, type anywhere else, then download it, save it as PDF or keep it as a new letter.</p></div>
-      <button class="btn primary" data-act="upload-letter">Upload letters</button></div>
+    ${pageHead("Letters", "", [[S.letters.length, S.letters.length === 1 ? "file" : "files"]], `<button class="btn primary" data-act="upload-letter">Upload</button>`)}
     <input type="file" id="letter-file" multiple hidden accept=".docx,.doc,.pdf,.odt,.rtf,.txt,.md,.pages">
     <datalist id="letter-types">${LETTER_TYPES.map((t) => `<option value="${esc(t)}">`).join("")}</datalist>
     ${S.letters.length ? `<div class="panel letters">${sortedLetters().map(letterRow).join("")}</div>`
@@ -2600,7 +2607,10 @@ document.addEventListener("click", async (e) => {
   if (dateBtnEl) return editDate(dateBtnEl);
   if (e.target.closest("[data-edit-link]")) return editLink(e.target.closest("td"));
   if (e.target.closest("#fmenu-root, #imenu-root")) return;
-  if (S.coMenu && !e.target.closest(".co-dd")) { S.coMenu = null; render(); }
+  if ((S.coMenu || S.letterMenu) && !e.target.closest(".co-dd")) { S.coMenu = null; S.letterMenu = null; render(); }
+  const lmBtn = e.target.closest("[data-letter-menu]");
+  if (lmBtn) { const id = Number(lmBtn.dataset.letterMenu); S.letterMenu = S.letterMenu === id ? null : id; return render(); }
+  if (S.letterMenu && e.target.closest(".co-pop [data-act]")) S.letterMenu = null;
   const coMenuBtn = e.target.closest("[data-co-menu]");
   if (coMenuBtn) { S.coMenu = S.coMenu === coMenuBtn.dataset.coMenu ? null : coMenuBtn.dataset.coMenu; return render(); }
   if (S.fmenu && !e.target.closest("[data-fmenu]")) return closeFmenu(); // a click outside just closes the menu, like Excel
@@ -2612,7 +2622,7 @@ document.addEventListener("click", async (e) => {
   const coEl = e.target.closest("[data-co-sector], [data-co-show], [data-co-inbox], [data-co-layout]");
   if (coEl) {
     if (coEl.dataset.coLayout) { S.coLayout = coEl.dataset.coLayout; try { localStorage.setItem("jt.coLayout", S.coLayout); } catch {} return render(); }
-    if (coEl.dataset.coShow) { const k = coEl.dataset.coShow; S.coShow = S.coShow === k && coEl.closest(".co-stats") ? "all" : k; S.coMenu = null; return render(); }
+    if (coEl.dataset.coShow) { const k = coEl.dataset.coShow; S.coShow = S.coShow === k && coEl.closest(".ratios") ? "all" : k; S.coMenu = null; return render(); }
     if (coEl.dataset.coSector !== undefined) {
       const x = coEl.dataset.coSector;
       S.coSectors = S.coSectors.includes(x) ? S.coSectors.filter((y) => y !== x) : [...S.coSectors, x];
@@ -2688,6 +2698,7 @@ document.addEventListener("click", async (e) => {
     case "clear-sort": S.sort = { key: null, dir: 1 }; return render();
     case "clear-filters": clearFilters(); S.appsQuery = ""; return render();
     case "toggle-add": S.coAdd = !(S.coAdd || S.detect); S.detect = null; return render();
+    case "how-matching": S.howMatching = !S.howMatching; return render();
     case "co-all-sectors": S.coSectors = []; return render();
     case "co-clear": S.coSectors = []; S.coShow = "all"; S.coQuery = ""; S.coMenu = null; return render();
     case "clear-inbox-filters": S.inboxF = {}; localSet("inboxF", "{}"); await loadInbox(); return render();
@@ -2708,6 +2719,7 @@ document.addEventListener("click", async (e) => {
 });
 
 document.addEventListener("keydown", (e) => {
+  if (S.letterMenu && e.key === "Escape") { S.letterMenu = null; return render(); }
   if (S.coMenu && e.key === "Escape") { const k = S.coMenu; S.coMenu = null; render(); document.querySelector(`[data-co-menu="${k}"]`)?.focus(); return; }
   if (S.letterEdit) {
     const typing = e.target.closest?.("input, textarea, select, [contenteditable]");
