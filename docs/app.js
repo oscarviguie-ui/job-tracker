@@ -258,12 +258,12 @@ function inboxView() {
       groups.at(-1).items.push([p, i]);
     });
     const label = (k) => esc(dayLabel(k).replace(/^on /, "")).replace(/^./, (c) => c.toUpperCase());
+    const cols = `<span class="dh-col">Position</span><span class="dh-col">Contract</span><span class="dh-col">Starts</span><span class="dh-col">Location</span><span class="dh-col">Posted</span><span class="dh-col">Source</span><span></span>`;
     body = `<div class="feed" id="feed">
-      <div class="feed-head" aria-hidden="true"><span>Company</span><span>Position</span><span>Type</span><span>Starts</span><span>Location</span><span>Posted</span><span>Source</span><span></span></div>
-      ${groups.map((g) => `<section class="day-group">
-        <h3 class="day-head">${label(g.key)} <span>${g.items.length} ${g.items.length === 1 ? "posting" : "postings"}</span></h3>
-        <div class="day-list">${g.items.map(([p, i]) => postingRow(p, i)).join("")}</div>
-      </section>`).join("")}
+      ${groups.map((g) => `<section class="day-group"><div class="day-list">
+        <div class="day-head"><span class="dh-date"><b>${label(g.key)}</b> <span>${g.items.length} ${g.items.length === 1 ? "posting" : "postings"}</span></span>${cols}</div>
+        ${g.items.map(([p, i]) => postingRow(p, i)).join("")}
+      </div></section>`).join("")}
     </div>
     ${S.inboxTotal > rows.length ? `<p class="faint small feed-more">Showing the newest ${rows.length} of ${S.inboxTotal}. Narrow the filters to see the rest.</p>` : ""}`;
   }
@@ -297,6 +297,14 @@ function lastRun() {
   return S.companies.map((c) => c.last_run_at).filter(Boolean).sort().at(-1);
 }
 const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return ""; } };
+function postingContract(p) {
+  const text = `${p.title ?? ""} ${p.summary ?? ""}`;
+  const base = KIND_LABEL[p.kind] ?? ({ CDD: "Fixed-term (CDD)", CDI: "Permanent (CDI)" })[guessContract(p.title ?? "") ?? ""]
+    ?? (/\bcdi\b|permanent/i.test(text) ? "Permanent (CDI)" : /\bcdd\b|fixed[- ]term/i.test(text) ? "Fixed-term (CDD)" : "Job");
+  const d = text.match(/(\d{1,2}(?:\s*[-–à]\s*\d{1,2})?)\s*(months?|mois)\b/i);
+  return { base, length: d ? `${d[1].replace(/\s+/g, "")} ${/mois/i.test(d[2]) ? "months" : d[2].toLowerCase().replace(/^month$/, "months")}` : null };
+}
+const ICON_PIN = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-6.1-7-11.5a7 7 0 0 1 14 0C19 14.9 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>`;
 const SITE_READERS = ["links", "sitemap", "feed", "agent", "browser", "unknown"];
 function postingSource(p) {
   if (p.via) { const b = p.via.replace(/ alerts$/, ""); return { label: b, title: `From your ${b} job alerts`, ext: true }; }
@@ -313,8 +321,8 @@ function postingRow(p, i) {
       <span class="post-age">${!p.baseline && S.inboxTab === "new" ? `<i class="new-dot" title="New listing"></i>` : ""}${esc(p.posted_at ? postedAgo(p.posted_at).replace(" ago", "") : postedAgo(String(p.first_seen).slice(0, 10)).replace(" ago", ""))}</span>
       <div class="post-meta">
         <span class="company" title="${esc(p.companies?.name ?? "")}">${logoHtml(p.companies?.name, "sm")}<span class="co-n">${esc(p.companies?.name)}</span></span>
-        <span class="p-tags">${KIND_LABEL[p.kind] ? `<span class="tag kind-${esc(p.kind)}">${KIND_LABEL[p.kind]}</span>` : ""}${!p.baseline && S.inboxTab === "new" ? `<span class="tag new">New listing</span>` : ""}${!p.is_open ? `<span class="tag closed">Closed</span>` : ""}${!p.matched && S.inboxTab !== "new" ? `<span class="tag">Outside your keywords</span>` : ""}</span>
-        ${p.location ? `<span class="p-loc" title="${esc(p.location)}">${esc(p.location)}</span>` : ""}
+        <span class="p-tags">${(() => { const k = postingContract(p); return `<span class="tag ${KIND_LABEL[p.kind] ? `kind-${esc(p.kind)}` : "kind-job"}">${esc(k.base)}</span>${k.length ? `<span class="p-len">${esc(k.length)}</span>` : ""}`; })()}${!p.baseline && S.inboxTab === "new" ? `<span class="tag new">New listing</span>` : ""}${!p.is_open ? `<span class="tag closed">Closed</span>` : ""}${!p.matched && S.inboxTab !== "new" ? `<span class="tag">Outside your keywords</span>` : ""}</span>
+        ${p.location ? `<span class="p-loc" title="${esc(p.location)}">${ICON_PIN}${esc(p.location)}</span>` : ""}
         ${p._starts ? `<span class="p-start${flag ? ` start-${flag.kind}` : ""}"${flag ? ` title="${esc(flag.why)}"` : ""}><span class="p-start-l">Starts </span>${esc(p._starts)}</span>` : ""}
         ${(() => { const src = postingSource(p); return `<span class="p-src${src.ext ? " ext" : ""}" title="${esc(src.title)}"><span class="p-src-l">via </span>${esc(src.label)}</span>`; })()}
         ${p.posted_at ? `<span class="p-posted">Posted ${esc(postedAgo(p.posted_at))}</span>` : `<span class="p-posted" title="This board doesn't publish posting dates">First seen ${esc(postedAgo(String(p.first_seen).slice(0, 10)))}</span>`}

@@ -1146,52 +1146,62 @@ body.lp-open { overflow: hidden; }
 }
 .post-meta .p-via { color: var(--faint); }
 
-/* ── inbox: postings grouped by the day they were posted, each day its own panel under a heading.
-   On wide screens each posting is one line, columns in the Applications log's order. ── */
+/* ── inbox: postings grouped by the day they were posted, each day its own panel whose heading row also labels the
+   columns (wide screens). A feed, not a spreadsheet: bold positions, round logos, contract chips, no stripes. ── */
 .feed { background: none; border: 0; border-radius: 0; overflow: visible; }
-.feed-head { display: none; }
-.day-group { margin-bottom: 14px; }
-.day-group .day-head { display: flex !important; align-items: baseline; gap: 8px; margin: 0 0 6px 2px; padding: 0; font-size: 13px; font-weight: 700; color: var(--ink); background: none; }
-.day-group .day-head span { font-size: 12px; font-weight: 500; color: var(--faint); }
-.day-list { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-m); overflow: clip; box-shadow: var(--shadow); }
+.day-group { margin-bottom: 16px; }
+.day-list { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; overflow: clip; box-shadow: var(--shadow); }
+.day-head { display: flex !important; align-items: center; gap: 8px; margin: 0; padding: 10px 16px 8px; font-size: 13px; color: var(--ink); background: none; border-bottom: 1px solid var(--line); }
+.dh-date { display: inline-flex; align-items: baseline; gap: 7px; white-space: nowrap; }
+.dh-date b { font-size: 14px; font-weight: 750; letter-spacing: -.01em; }
+.dh-date span { font-size: 12px; color: var(--faint); }
+.dh-col { display: none; }
+.day-list .post { border-bottom: 1px solid color-mix(in oklab, var(--line) 70%, transparent); }
 .day-list .post:last-child { border-bottom: 0; }
-.p-tags { display: inline-flex; gap: 6px; align-items: center; }
+.p-tags { display: inline-flex; gap: 6px; align-items: center; min-width: 0; }
+.p-tags .tag { white-space: nowrap; }
+.tag.kind-job { background: var(--sunk); color: var(--muted); }
+.p-len { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.p-loc { display: inline-flex; align-items: center; gap: 4px; }
+.p-loc svg { flex: none; color: var(--faint); }
 .post-meta .company { display: inline-flex; align-items: center; min-width: 0; }
+.post-meta .company .logo.sm { border-radius: 50%; }
 .co-n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* where each posting came from: the company's careers site (or the job board behind it), or a job board's alerts */
+.post-meta .p-src { color: var(--faint); }
+.post-meta .p-src.ext { color: var(--focus); font-weight: 600; }
 @media (max-width: 760px) {
   .day-group { margin-bottom: 10px; }
-  .day-group .day-head { font-size: 12px; margin: 0 0 4px 2px; }
-  .day-list { box-shadow: none; }
+  .day-head { padding: 7px 12px 6px; }
+  .day-list { box-shadow: none; border-radius: 12px; }
+  .post-meta .p-src:not(.ext) { display: none; }
+  .post-meta .p-len { font-size: 11px; }
 }
 @media (min-width: 1100px) {
-  .feed-head, .post { display: grid; grid-template-columns: 190px minmax(0, 1fr) 118px 104px 170px 64px 104px 120px; column-gap: 14px; align-items: center; }
-  .feed-head { padding: 0 17px 6px; font-size: 11.5px; font-weight: 600; color: var(--faint); }
-  .post { padding: 0 16px; min-height: 44px; grid-template-areas: none; border-bottom: 1px solid var(--line); }
+  .day-head, .post { display: grid !important; grid-template-columns: 186px minmax(0, 1fr) 168px 92px 168px 60px 104px 116px; column-gap: 14px; align-items: center; }
+  .dh-date { grid-column: 1; }
+  .dh-col { display: block; font-size: 11.5px; font-weight: 600; color: var(--faint); white-space: nowrap; }
+  .post { padding: 0 16px; min-height: 46px; grid-template-areas: none; }
   .post:hover { background: color-mix(in oklab, var(--focus) 5%, var(--surface)); }
   .post.active { background: color-mix(in oklab, var(--focus) 9%, var(--surface)); box-shadow: inset 3px 0 0 var(--focus); }
   .post-body, .post-meta { display: contents; }
   .post > *, .post-body > *, .post-meta > * { grid-row: 1; min-width: 0; }
-  .post-title { grid-column: 2; font-size: 14px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .post-meta .company { grid-column: 1; font-size: 13px; font-weight: 500; color: var(--muted); }
+  .post-meta .company .logo.sm { --s: 22px; margin-right: 8px; }
+  .post-title { grid-column: 2; font-size: 14px; font-weight: 700; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .post-meta .p-tags { grid-column: 3; overflow: hidden; }
-  .post-meta .p-tags .tag { white-space: nowrap; }
-  .post-meta .p-tags .tag.kind-graduate { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
   .post-meta .p-tags .tag.new { display: none; }
   .post-meta .p-start { grid-column: 4; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .p-start-l { display: none; }
-  .post-meta .p-loc { grid-column: 5; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .post-meta .p-loc { grid-column: 5; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; }
   .post-meta .p-via, .post-meta .p-posted { display: none; }
   .post-age { display: inline-flex; grid-column: 6; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); white-space: nowrap; }
   .new-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--focus); flex: none; }
   .post-meta .p-src { grid-column: 7; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .p-src-l { display: none; }
   .post-actions { grid-column: 8; justify-content: flex-end; }
-  .post-actions .btn.sm { height: 26px; }
+  .post-actions .btn.sm { height: 26px; border-radius: 999px; padding: 0 12px; }
   .post-actions .icon-btn { width: 28px; height: 28px; }
   .post-summary { grid-column: 1 / -1; grid-row: 2; }
 }
-
-/* where each posting came from: the company's careers site (or the job board behind it), or a job board's alerts */
-.post-meta .p-src { color: var(--faint); }
-.post-meta .p-src.ext { color: var(--focus); font-weight: 600; }
-@media (max-width: 760px) { .post-meta .p-src:not(.ext) { display: none; } }
+@media (min-width: 1100px) { .day-group + .day-group .dh-col { visibility: hidden; } } /* column labels once, in the first panel */
