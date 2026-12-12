@@ -250,13 +250,21 @@ function inboxView() {
         : `<h2>Nothing here</h2><p>Try another search.</p>`
     }</div></div>`;
   } else {
-    let lastDay = "";
-    body = `<div class="feed" id="feed"><div class="feed-head" aria-hidden="true"><span>Company</span><span>Position</span><span>Type</span><span>Starts</span><span>Location</span><span>Posted</span><span></span></div>${rows.map((p, i) => {
-      const dayKey = String(p.posted_sort ?? "").slice(0, 10);
-      const head = dayKey !== lastDay ? `<div class="day-head">${esc(dayLabel(dayKey).replace(/^on /, "")).replace(/^./, (c) => c.toUpperCase())}</div>` : "";
-      lastDay = dayKey;
-      return head + postingRow(p, i);
-    }).join("")}</div>
+    // One group per posting day, each in its own panel under a date heading.
+    const groups = [];
+    rows.forEach((p, i) => {
+      const key = String(p.posted_sort ?? "").slice(0, 10);
+      if (!groups.length || groups.at(-1).key !== key) groups.push({ key, items: [] });
+      groups.at(-1).items.push([p, i]);
+    });
+    const label = (k) => esc(dayLabel(k).replace(/^on /, "")).replace(/^./, (c) => c.toUpperCase());
+    body = `<div class="feed" id="feed">
+      <div class="feed-head" aria-hidden="true"><span>Company</span><span>Position</span><span>Type</span><span>Starts</span><span>Location</span><span>Posted</span><span></span></div>
+      ${groups.map((g) => `<section class="day-group">
+        <h3 class="day-head">${label(g.key)} <span>${g.items.length} ${g.items.length === 1 ? "posting" : "postings"}</span></h3>
+        <div class="day-list">${g.items.map(([p, i]) => postingRow(p, i)).join("")}</div>
+      </section>`).join("")}
+    </div>
     ${S.inboxTotal > rows.length ? `<p class="faint small feed-more">Showing the newest ${rows.length} of ${S.inboxTotal}. Narrow the filters to see the rest.</p>` : ""}`;
   }
   const short = { new: "New", all: "All", dismissed: "Dismissed" };
@@ -292,7 +300,7 @@ const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ""); 
 function postingRow(p, i) {
   const tracked = p.state === "tracked";
   const flag = p._starts ? windowFlag(readStart(p._starts)) : null;
-  return `<div class="post${i % 2 ? " alt" : ""}${i === S.cursor ? " active" : ""}" data-i="${i}" data-posting="${p.id}">
+  return `<div class="post${i === S.cursor ? " active" : ""}" data-i="${i}" data-posting="${p.id}">
     <div class="post-body">
       <a class="post-title" href="${safeUrl(p.url)}" target="_blank" rel="noopener">${esc(p.title)}</a>
       <span class="post-age">${!p.baseline && S.inboxTab === "new" ? `<i class="new-dot" title="New listing"></i>` : ""}${esc(p.posted_at ? postedAgo(p.posted_at).replace(" ago", "") : postedAgo(String(p.first_seen).slice(0, 10)).replace(" ago", ""))}</span>

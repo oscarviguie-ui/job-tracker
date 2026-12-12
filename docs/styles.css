@@ -1146,26 +1146,33 @@ body.lp-open { overflow: hidden; }
 }
 .post-meta .p-via { color: var(--faint); }
 
-/* ── inbox on wide screens: one line per posting, columns in the same order as the Applications log ── */
+/* ── inbox: postings grouped by the day they were posted, each day its own panel under a heading.
+   On wide screens each posting is one line, columns in the Applications log's order. ── */
+.feed { background: none; border: 0; border-radius: 0; overflow: visible; }
 .feed-head { display: none; }
+.day-group { margin-bottom: 14px; }
+.day-group .day-head { display: flex !important; align-items: baseline; gap: 8px; margin: 0 0 6px 2px; padding: 0; font-size: 13px; font-weight: 700; color: var(--ink); background: none; }
+.day-group .day-head span { font-size: 12px; font-weight: 500; color: var(--faint); }
+.day-list { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-m); overflow: clip; box-shadow: var(--shadow); }
+.day-list .post:last-child { border-bottom: 0; }
 .p-tags { display: inline-flex; gap: 6px; align-items: center; }
 .post-meta .company { display: inline-flex; align-items: center; min-width: 0; }
 .co-n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 760px) {
+  .day-group { margin-bottom: 10px; }
+  .day-group .day-head { font-size: 12px; margin: 0 0 4px 2px; }
+  .day-list { box-shadow: none; }
+}
 @media (min-width: 1100px) {
-  .feed { overflow: clip; }                 /* clip, not hidden, so the column header can stick under the top bar */
-  .day-head { display: none; }              /* the Posted column carries the date */
   .feed-head, .post { display: grid; grid-template-columns: 200px minmax(0, 1fr) 124px 112px 180px 70px 120px; column-gap: 14px; align-items: center; }
-  .feed-head { padding: 0 16px; height: 36px; font-size: 12.5px; font-weight: 650; color: var(--muted); position: sticky; top: 57px; z-index: 2;
-    background: color-mix(in oklab, var(--grid) 6%, var(--surface)); border-bottom: 1px solid color-mix(in oklab, var(--grid) 22%, var(--line)); }
-  /* each posting is its own row: alternate shading, a firm line between rows, a highlight on hover */
-  .post { padding: 0 16px; min-height: 42px; grid-template-areas: none; border-bottom: 1px solid var(--line); }
-  .post.alt { background: color-mix(in oklab, var(--sunk) 55%, var(--surface)); }
-  .post:hover { background: color-mix(in oklab, var(--focus) 6%, var(--surface)); }
-  .post.active { background: color-mix(in oklab, var(--focus) 10%, var(--surface)); box-shadow: inset 3px 0 0 var(--focus); }
+  .feed-head { padding: 0 17px 6px; font-size: 11.5px; font-weight: 600; color: var(--faint); }
+  .post { padding: 0 16px; min-height: 44px; grid-template-areas: none; border-bottom: 1px solid var(--line); }
+  .post:hover { background: color-mix(in oklab, var(--focus) 5%, var(--surface)); }
+  .post.active { background: color-mix(in oklab, var(--focus) 9%, var(--surface)); box-shadow: inset 3px 0 0 var(--focus); }
   .post-body, .post-meta { display: contents; }
   .post > *, .post-body > *, .post-meta > * { grid-row: 1; min-width: 0; }
-  .post-meta .company { grid-column: 1; font-size: 13.5px; font-weight: 700; color: var(--ink); }
-  .post-title { grid-column: 2; font-size: 13.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .post-title { grid-column: 2; font-size: 14px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .post-meta .company { grid-column: 1; font-size: 13px; font-weight: 500; color: var(--muted); }
   .post-meta .p-tags { grid-column: 3; overflow: hidden; }
   .post-meta .p-tags .tag { white-space: nowrap; }
   .post-meta .p-tags .tag.kind-graduate { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
