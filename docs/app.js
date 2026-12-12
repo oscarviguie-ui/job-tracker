@@ -54,6 +54,7 @@ const S = {
   detect: null,          // detection preview in Companies
   coSectors: [],                 // Companies page: sectors shown (none = all)
   coShow: "all",                 // all | watched | paused | manual | failed
+  coMenu: null,                  // the open dropdown on the Companies page: sector | show
   coLayout: (() => { try { return localStorage.getItem("jt.coLayout") || "table"; } catch { return "table"; } })(), // table | links (the careers pages, as tiles)
   coQuery: "",
   coAdd: false,                  // the "add a company" form is open
@@ -1408,7 +1409,7 @@ function companiesView() {
   const found = d && !d.loading && d.ok, tried = d && !d.loading;
   return `
     <div class="page-head">
-      <div class="grow"><h1>Companies</h1><p class="sub">Every company you watch, with a link to its careers page. Each morning from 06:30 the app reads the pages it can, a few at a time, and puts new matching postings in your inbox. Open the others by hand from here.</p></div>
+      <div class="grow"><h1>Companies</h1><p class="sub">Every careers page you follow, in one place. The app reads what it can each morning and sends new matches to your inbox; open the rest from here.</p></div>
       <button class="btn" data-act="run-all" ${cos.some((c) => ["queued", "running"].includes(c.last_status)) ? "disabled" : ""}>${cos.some((c) => ["queued", "running"].includes(c.last_status)) ? "Checking…" : "Check all now"}</button>
       <button class="btn ${S.coAdd || d ? "" : "primary"}" data-act="toggle-add">${S.coAdd || d ? "Close" : "Add a company"}</button>
     </div>
@@ -1429,17 +1430,29 @@ function companiesView() {
           <button class="btn sm primary" type="button" data-act="save-detected">${found ? `Add ${esc(d.name)}` : `Add ${esc(d.name)} to open by hand`}</button>
           <span class="faint small">${found ? "It's checked right away, then every morning." : "It's listed with its careers page link, so you can open it from here."}</span></div>` : "", tried ? "now" : "")}
     </ol></form>` : ""}
-    <div class="toolbar">
+    <div class="toolbar co-bar">
       <input class="search" type="search" id="co-q" placeholder="Search companies or sites" value="${esc(S.coQuery)}">
-      <div class="seg" role="group" aria-label="Show">${seg.map(([k, l, n]) => `<button data-co-show="${k}" aria-pressed="${S.coShow === k}">${l} <span class="faint">${n}</span></button>`).join("")}</div>
+      <div class="co-dd">
+        <button type="button" class="ichip${S.coSectors.length ? " on" : ""}${S.coMenu === "sector" ? " open" : ""}" data-co-menu="sector" aria-haspopup="true" aria-expanded="${S.coMenu === "sector"}">
+          <b>Sector</b>${S.coSectors.length ? `<span>${S.coSectors.length === 1 ? esc(S.coSectors[0] || "No sector") : `${S.coSectors.length} selected`}</span>` : ""}${ICON_CARET}</button>
+        ${S.coMenu === "sector" ? `<div class="co-pop" role="menu" aria-label="Sectors">
+          <button type="button" class="co-opt${S.coSectors.length ? "" : " on"}" data-act="co-all-sectors" role="menuitemcheckbox" aria-checked="${!S.coSectors.length}"><span class="co-tick"></span><span>All sectors</span><b>${cos.length}</b></button>
+          <hr>
+          ${sectors.map((x) => `<button type="button" class="co-opt${S.coSectors.includes(x) ? " on" : ""}" data-co-sector="${esc(x)}" role="menuitemcheckbox" aria-checked="${S.coSectors.includes(x)}"><span class="co-tick"></span><span>${esc(x || "No sector")}</span><b>${cos.filter((c) => (c.category ?? "") === x).length}</b></button>`).join("")}
+        </div>` : ""}
+      </div>
+      <div class="co-dd">
+        <button type="button" class="ichip${S.coShow !== "all" ? " on" : ""}${S.coMenu === "show" ? " open" : ""}" data-co-menu="show" aria-haspopup="true" aria-expanded="${S.coMenu === "show"}">
+          <b>Status</b>${S.coShow !== "all" ? `<span>${esc(seg.find(([k]) => k === S.coShow)?.[1] ?? "")}</span>` : ""}${ICON_CARET}</button>
+        ${S.coMenu === "show" ? `<div class="co-pop" role="menu" aria-label="Status">
+          ${seg.map(([k, l, n], i) => `${i === 1 ? "<hr>" : ""}<button type="button" class="co-opt radio${S.coShow === k ? " on" : ""}" data-co-show="${k}" role="menuitemradio" aria-checked="${S.coShow === k}"><span class="co-tick"></span><span>${l}</span><b>${n}</b></button>`).join("")}
+        </div>` : ""}
+      </div>
+      ${S.coSectors.length || S.coShow !== "all" || q ? `<span class="co-count">${shown.length} of ${cos.length}</span><button type="button" class="linklike" data-act="co-clear">Clear</button>` : ""}
       <div class="spacer"></div>
       <div class="seg" role="group" aria-label="Layout">
         <button data-co-layout="table" aria-pressed="${!links}">Table</button><button data-co-layout="links" aria-pressed="${links}">Careers pages</button>
       </div>
-    </div>
-    <div class="ifilters" role="group" aria-label="Sectors">
-      ${sectors.map((x) => `<button type="button" class="ichip${S.coSectors.includes(x) ? " on" : ""}" data-co-sector="${esc(x)}" aria-pressed="${S.coSectors.includes(x)}"><b>${esc(x || "No sector")}</b><i>${cos.filter((c) => (c.category ?? "") === x).length}</i></button>`).join("")}
-      ${S.coSectors.length ? `<button type="button" class="linklike" data-act="co-all-sectors">All sectors</button>` : ""}
     </div>
     ${links ? `<div class="cp-hub">${groups.map(([sec, list]) => `<section><h3>${esc(sec || "No sector")} <span>${list.length}</span></h3>
         <div class="cp-grid">${list.map(tile).join("")}</div></section>`).join("")}
@@ -2587,6 +2600,9 @@ document.addEventListener("click", async (e) => {
   if (dateBtnEl) return editDate(dateBtnEl);
   if (e.target.closest("[data-edit-link]")) return editLink(e.target.closest("td"));
   if (e.target.closest("#fmenu-root, #imenu-root")) return;
+  if (S.coMenu && !e.target.closest(".co-dd")) { S.coMenu = null; render(); }
+  const coMenuBtn = e.target.closest("[data-co-menu]");
+  if (coMenuBtn) { S.coMenu = S.coMenu === coMenuBtn.dataset.coMenu ? null : coMenuBtn.dataset.coMenu; return render(); }
   if (S.fmenu && !e.target.closest("[data-fmenu]")) return closeFmenu(); // a click outside just closes the menu, like Excel
   if (S.imenu && !e.target.closest("[data-imenu]")) return closeImenu();
   const imenuBtn = e.target.closest("[data-imenu]");
@@ -2596,7 +2612,7 @@ document.addEventListener("click", async (e) => {
   const coEl = e.target.closest("[data-co-sector], [data-co-show], [data-co-inbox], [data-co-layout]");
   if (coEl) {
     if (coEl.dataset.coLayout) { S.coLayout = coEl.dataset.coLayout; try { localStorage.setItem("jt.coLayout", S.coLayout); } catch {} return render(); }
-    if (coEl.dataset.coShow) { const k = coEl.dataset.coShow; S.coShow = S.coShow === k && coEl.closest(".co-stats") ? "all" : k; return render(); }
+    if (coEl.dataset.coShow) { const k = coEl.dataset.coShow; S.coShow = S.coShow === k && coEl.closest(".co-stats") ? "all" : k; S.coMenu = null; return render(); }
     if (coEl.dataset.coSector !== undefined) {
       const x = coEl.dataset.coSector;
       S.coSectors = S.coSectors.includes(x) ? S.coSectors.filter((y) => y !== x) : [...S.coSectors, x];
@@ -2673,6 +2689,7 @@ document.addEventListener("click", async (e) => {
     case "clear-filters": clearFilters(); S.appsQuery = ""; return render();
     case "toggle-add": S.coAdd = !(S.coAdd || S.detect); S.detect = null; return render();
     case "co-all-sectors": S.coSectors = []; return render();
+    case "co-clear": S.coSectors = []; S.coShow = "all"; S.coQuery = ""; S.coMenu = null; return render();
     case "clear-inbox-filters": S.inboxF = {}; localSet("inboxF", "{}"); await loadInbox(); return render();
     case "paste": return pasteLink();
     case "save-app": return saveApp();
@@ -2691,6 +2708,7 @@ document.addEventListener("click", async (e) => {
 });
 
 document.addEventListener("keydown", (e) => {
+  if (S.coMenu && e.key === "Escape") { const k = S.coMenu; S.coMenu = null; render(); document.querySelector(`[data-co-menu="${k}"]`)?.focus(); return; }
   if (S.letterEdit) {
     const typing = e.target.closest?.("input, textarea, select, [contenteditable]");
     if (e.key === "Escape") typing ? e.target.blur() : closeLetterEditor();
