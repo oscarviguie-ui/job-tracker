@@ -1205,3 +1205,12 @@ body.lp-open { overflow: hidden; }
   .post-summary { grid-column: 1 / -1; grid-row: 2; }
 }
 @media (min-width: 1100px) { .day-group + .day-group .dh-col { visibility: hidden; } } /* column labels once, in the first panel */
+
+/* the line under each day panel: how that day's careers-page checks went */
+.day-foot { display: flex; align-items: baseline; gap: 6px 12px; flex-wrap: wrap; padding: 7px 16px; font-size: 12px; color: var(--faint);
+  border-top: 1px solid color-mix(in oklab, var(--line) 70%, transparent); background: color-mix(in oklab, var(--sunk) 40%, var(--surface)); }
+.day-foot.bad b { color: var(--danger); font-weight: 650; }
+.day-foot .df-names { color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.day-foot .linklike { font-size: 12px; }
+.day-list .post:last-of-type { border-bottom: 0; }
+@media (max-width: 760px) { .day-foot { padding: 6px 12px; font-size: 11px; } .day-foot .df-names { flex-basis: 100%; order: 3; } }

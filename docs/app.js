@@ -128,8 +128,12 @@ async function loadInbox() {
   // Filtering and counting happen in the database (public.inbox), so "All open postings" stays quick with 14 000 ads.
   // Order: newest posting date first (boards without one fall back to the day the ad was first seen), then soonest
   // start, then type (graduate programmes, internships, VIE, jobs).
-  const { data, error } = await sb.rpc("inbox", { p: { tab: S.inboxTab, q: S.inboxQuery, ...S.inboxF } });
+  const [{ data, error }, days] = await Promise.all([
+    sb.rpc("inbox", { p: { tab: S.inboxTab, q: S.inboxQuery, ...S.inboxF } }),
+    sb.rpc("check_days"),
+  ]);
   if (error) throw error;
+  S.checkDays = days.error ? {} : days.data ?? {};
   for (const p of data.rows) {
     p.companies = { name: p.company };
     // Until the ad has been read, a start date stated in the title still shows.
@@ -263,6 +267,7 @@ function inboxView() {
       ${groups.map((g) => `<section class="day-group"><div class="day-list">
         <div class="day-head"><span class="dh-date"><b>${label(g.key)}</b> <span>${g.items.length} ${g.items.length === 1 ? "posting" : "postings"}</span></span>${cols}</div>
         ${g.items.map(([p, i]) => postingRow(p, i)).join("")}
+        ${dayChecks(g.key)}
       </div></section>`).join("")}
     </div>
     ${S.inboxTotal > rows.length ? `<p class="faint small feed-more">Showing the newest ${rows.length} of ${S.inboxTotal}. Narrow the filters to see the rest.</p>` : ""}`;
@@ -305,6 +310,16 @@ function postingContract(p) {
   return { base, length: d ? `${d[1].replace(/\s+/g, "")} ${/mois/i.test(d[2]) ? "months" : d[2].toLowerCase().replace(/^month$/, "months")}` : null };
 }
 const ICON_PIN = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-6.1-7-11.5a7 7 0 0 1 14 0C19 14.9 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>`;
+// The line under each day: how the checks of the companies' careers pages went that day.
+function dayChecks(day) {
+  const d = S.checkDays?.[day];
+  if (!d?.checked) return "";
+  const names = d.names ?? [];
+  const list = names.slice(0, 4).join(", ") + (names.length > 4 ? ` and ${names.length - 4} more` : "");
+  return `<div class="day-foot${d.failed ? " bad" : ""}">${d.failed
+    ? `<span><b>${d.failed} of ${d.checked}</b> careers-page checks failed that day</span><span class="df-names" title="${esc(names.join(", "))}">${esc(list)}</span><button type="button" class="linklike" data-act="show-failed">See why</button>`
+    : `<span>All ${d.checked} careers-page checks worked that day</span>`}</div>`;
+}
 const SITE_READERS = ["links", "sitemap", "feed", "agent", "browser", "unknown"];
 function postingSource(p) {
   if (p.via) { const b = p.via.replace(/ alerts$/, ""); return { label: b, title: `From your ${b} job alerts`, ext: true }; }
@@ -2792,6 +2807,7 @@ document.addEventListener("click", async (e) => {
     case "clear-filters": clearFilters(); S.appsQuery = ""; return render();
     case "toggle-add": S.coAdd = !(S.coAdd || S.detect); S.detect = null; return render();
     case "prepare-open": return prepareOpen();
+    case "show-failed": S.coShow = "failed"; S.coSectors = []; S.coQuery = ""; location.hash = "#companies"; return;
     case "how-matching": S.howMatching = !S.howMatching; return render();
     case "co-all-sectors": S.coSectors = []; return render();
     case "co-clear": S.coSectors = []; S.coShow = "all"; S.coQuery = ""; S.coMenu = null; return render();
