@@ -1145,3 +1145,38 @@ body.lp-open { overflow: hidden; }
   .lp-for { padding: 6px 12px; font-size: 12.5px; }
 }
 .post-meta .p-via { color: var(--faint); }
+
+/* ── inbox on wide screens: one line per posting, in columns, like a mail client ── */
+.feed-head { display: none; }
+.p-tags { display: inline-flex; gap: 6px; align-items: center; }
+.post-meta .company { display: inline-flex; align-items: center; min-width: 0; }
+.co-n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (min-width: 1100px) {
+  .feed-head, .post { display: grid; grid-template-columns: minmax(0, 1fr) 190px 170px 112px 118px 66px 120px; column-gap: 14px; align-items: center; }
+  .feed-head { padding: 8px 16px; font-size: 11.5px; font-weight: 650; color: var(--muted); border-bottom: 1px solid var(--line); background: var(--surface); position: sticky; top: 57px; z-index: 2; }
+  .post { padding: 7px 16px; grid-template-areas: none; }
+  .post-body, .post-meta { display: contents; }
+  .post > * , .post-body > *, .post-meta > * { grid-row: 1; min-width: 0; }
+  .post-title { grid-column: 1; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .post-meta .company { grid-column: 2; font-size: 13px; }
+  .post-meta .p-via { display: none; }
+  .post-meta .p-loc { grid-column: 3; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .post-meta .p-start { grid-column: 4; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .p-start-l { display: none; }
+  .post-meta .p-tags { grid-column: 5; overflow: hidden; }
+  .post-meta .p-tags .tag.new { display: none; }
+  .post-meta .p-posted { display: none; }
+  .post-age { display: inline-flex; grid-column: 6; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .new-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--focus); flex: none; }
+  .post-actions { grid-column: 7; justify-content: flex-end; }
+  .post-actions .btn.sm { height: 26px; }
+  .post-actions .icon-btn { width: 28px; height: 28px; }
+  .post-summary { grid-column: 1 / -1; grid-row: 2; }
+  .day-head { padding: 10px 16px 3px; }
+}
+@media (min-width: 1100px) {
+  .feed { overflow: clip; }                 /* clip, not hidden, so the column header can stick under the top bar */
+  .day-head { display: none; }              /* the Posted column carries the date */
+  .post-meta .p-tags .tag { white-space: nowrap; }
+  .post-meta .p-tags .tag.kind-graduate { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+}

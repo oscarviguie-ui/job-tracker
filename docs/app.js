@@ -251,7 +251,7 @@ function inboxView() {
     }</div></div>`;
   } else {
     let lastDay = "";
-    body = `<div class="feed" id="feed">${rows.map((p, i) => {
+    body = `<div class="feed" id="feed"><div class="feed-head" aria-hidden="true"><span>Posting</span><span>Company</span><span>Where</span><span>Starts</span><span>Type</span><span>Posted</span><span></span></div>${rows.map((p, i) => {
       const dayKey = String(p.posted_sort ?? "").slice(0, 10);
       const head = dayKey !== lastDay ? `<div class="day-head">${esc(dayLabel(dayKey).replace(/^on /, "")).replace(/^./, (c) => c.toUpperCase())}</div>` : "";
       lastDay = dayKey;
@@ -297,15 +297,11 @@ function postingRow(p, i) {
       <a class="post-title" href="${safeUrl(p.url)}" target="_blank" rel="noopener">${esc(p.title)}</a>
       <span class="post-age">${!p.baseline && S.inboxTab === "new" ? `<i class="new-dot" title="New listing"></i>` : ""}${esc(p.posted_at ? postedAgo(p.posted_at).replace(" ago", "") : postedAgo(String(p.first_seen).slice(0, 10)).replace(" ago", ""))}</span>
       <div class="post-meta">
-        <span class="company">${logoHtml(p.companies?.name, "sm")}${esc(p.companies?.name)}</span>
-        ${p.via ? `<span class="p-via">via ${esc(p.via.replace(/ alerts$/, ""))}</span>` : ""}
-        ${KIND_LABEL[p.kind] ? `<span class="tag kind-${esc(p.kind)}">${KIND_LABEL[p.kind]}</span>` : ""}
-        ${p.location ? `<span>${esc(p.location)}</span>` : ""}
-        ${p._starts ? `<span class="p-start${flag ? ` start-${flag.kind}` : ""}"${flag ? ` title="${esc(flag.why)}"` : ""}>Starts ${esc(p._starts)}</span>` : ""}
+        <span class="company" title="${esc(p.companies?.name ?? "")}">${logoHtml(p.companies?.name, "sm")}<span class="co-n">${esc(p.companies?.name)}</span>${p.via ? ` <span class="p-via">via ${esc(p.via.replace(/ alerts$/, ""))}</span>` : ""}</span>
+        <span class="p-tags">${KIND_LABEL[p.kind] ? `<span class="tag kind-${esc(p.kind)}">${KIND_LABEL[p.kind]}</span>` : ""}${!p.baseline && S.inboxTab === "new" ? `<span class="tag new">New listing</span>` : ""}${!p.is_open ? `<span class="tag closed">Closed</span>` : ""}${!p.matched && S.inboxTab !== "new" ? `<span class="tag">Outside your keywords</span>` : ""}</span>
+        ${p.location ? `<span class="p-loc" title="${esc(p.location)}">${esc(p.location)}</span>` : ""}
+        ${p._starts ? `<span class="p-start${flag ? ` start-${flag.kind}` : ""}"${flag ? ` title="${esc(flag.why)}"` : ""}><span class="p-start-l">Starts </span>${esc(p._starts)}</span>` : ""}
         ${p.posted_at ? `<span class="p-posted">Posted ${esc(postedAgo(p.posted_at))}</span>` : `<span class="p-posted" title="This board doesn't publish posting dates">First seen ${esc(postedAgo(String(p.first_seen).slice(0, 10)))}</span>`}
-        ${!p.baseline && S.inboxTab === "new" ? `<span class="tag new">New listing</span>` : ""}
-        ${!p.is_open ? `<span class="tag closed">Closed</span>` : ""}
-        ${!p.matched && S.inboxTab !== "new" ? `<span class="tag">Outside your keywords</span>` : ""}
       </div>
     </div>
     <div class="post-actions">
