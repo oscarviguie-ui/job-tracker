@@ -26,7 +26,7 @@ const ATS_LABEL = {
   workday: "Workday", smartrecruiters: "SmartRecruiters", greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby",
   recruitee: "Recruitee", teamtailor: "Teamtailor", personio: "Personio", oracle: "Oracle", successfactors: "SuccessFactors",
   pinpoint: "Pinpoint", jibe: "Jibe", phenom: "Phenom", workable: "Workable", bamboohr: "BambooHR", feed: "Job feed",
-  sitemap: "Site map", links: "Page links", browser: "Browser", agent: "Daily agent", unknown: "By hand",
+  sitemap: "Site map", links: "Page links", browser: "Browser", agent: "Daily agent", alerts: "Alert emails", unknown: "By hand",
 };
 
 // ───────────────────────────── state ─────────────────────────────
@@ -298,6 +298,7 @@ function postingRow(p, i) {
       <span class="post-age">${!p.baseline && S.inboxTab === "new" ? `<i class="new-dot" title="New listing"></i>` : ""}${esc(p.posted_at ? postedAgo(p.posted_at).replace(" ago", "") : postedAgo(String(p.first_seen).slice(0, 10)).replace(" ago", ""))}</span>
       <div class="post-meta">
         <span class="company">${logoHtml(p.companies?.name, "sm")}${esc(p.companies?.name)}</span>
+        ${p.via ? `<span class="p-via">via ${esc(p.via.replace(/ alerts$/, ""))}</span>` : ""}
         ${KIND_LABEL[p.kind] ? `<span class="tag kind-${esc(p.kind)}">${KIND_LABEL[p.kind]}</span>` : ""}
         ${p.location ? `<span>${esc(p.location)}</span>` : ""}
         ${p._starts ? `<span class="p-start${flag ? ` start-${flag.kind}` : ""}"${flag ? ` title="${esc(flag.why)}"` : ""}>Starts ${esc(p._starts)}</span>` : ""}
@@ -525,7 +526,7 @@ async function trackPosting(id) {
   const p = S.inbox.find((x) => x.id === id);
   if (!p) return;
   const { data, error } = await sb.from("applications").insert({
-    season: currentSeason(), status: "saved", company: p.companies?.name ?? "", company_id: p.company_id, posting_id: p.id, role: p.title,
+    season: currentSeason(), status: "saved", company: p.companies?.name ?? "", company_id: p.via ? null : p.company_id, posting_id: p.id, role: p.title,
     location: p.location, url: p.url, date_posted: p.posted_at, contract: KIND_CONTRACT[p.kind] ?? guessContract(p.title), starts: p._starts ?? null,
     description: p.summary ?? null,
   }).select().single();
@@ -1365,6 +1366,7 @@ function careersLink(c, cls = "cp-link") {
 }
 function readerCell(c) {
   if (c.ats === "unknown") return `<span class="step-read manual" title="The app can't read this site">By hand</span>`;
+  if (c.ats === "alerts") return `<span class="step-read">Alert emails</span><span class="step-note">Read every morning from your Gmail</span>`;
   if (c.ats === "agent") return `<span class="step-read">Daily agent</span><span class="step-note">Read by the scheduled agent every few days</span>`;
   return `<span class="step-read">${esc(ATS_LABEL[c.ats] ?? c.ats)}</span>`;
 }
@@ -1404,7 +1406,7 @@ function companiesView() {
       <td class="flag hide-m"><input type="checkbox" data-co-flag="big" data-id="${c.id}" ${c.big ? "checked" : ""} aria-label="${esc(c.name)} is a big company"></td>
       <td class="flag hide-m"><input type="checkbox" data-co-flag="in_field" data-id="${c.id}" ${c.in_field ? "checked" : ""} aria-label="Every role at ${esc(c.name)} is in my field"></td>
       <td class="row-actions-cell"><div class="row-actions">
-        ${auto(c) && c.active && c.ats !== "agent" ? `<button class="btn sm ghost" data-act="run-one" data-id="${c.id}" ${["queued", "running"].includes(c.last_status) ? "disabled" : ""}>Check now</button>` : ""}
+        ${auto(c) && c.active && !["agent", "alerts"].includes(c.ats) ? `<button class="btn sm ghost" data-act="run-one" data-id="${c.id}" ${["queued", "running"].includes(c.last_status) ? "disabled" : ""}>Check now</button>` : ""}
         <button class="btn sm ghost hide-m" data-act="edit-company" data-id="${c.id}">Edit</button>
         <button class="icon-btn show-m" data-act="edit-company" data-id="${c.id}" title="Edit" aria-label="Edit ${esc(c.name)}">${ICON_PEN}</button>
       </div></td>
@@ -1539,7 +1541,7 @@ async function runAll() {
   if (error) return fail(error, "Couldn't start the check");
   const mins = Math.max(1, Math.ceil((data ?? 0) / 6));
   toast(`Checking ${data} companies, six a minute: about ${mins} ${mins === 1 ? "minute" : "minutes"}`);
-  S.companies.forEach((c) => { if (c.active && !["unknown", "browser", "agent"].includes(c.ats)) c.last_status = "queued"; });
+  S.companies.forEach((c) => { if (c.active && !["unknown", "browser", "agent", "alerts"].includes(c.ats)) c.last_status = "queued"; });
   render();
   watchRun();
 }

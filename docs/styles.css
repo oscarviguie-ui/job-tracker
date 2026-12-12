@@ -1144,3 +1144,4 @@ body.lp-open { overflow: hidden; }
   .prep-fields { grid-template-columns: 1fr; }
   .lp-for { padding: 6px 12px; font-size: 12.5px; }
 }
+.post-meta .p-via { color: var(--faint); }
