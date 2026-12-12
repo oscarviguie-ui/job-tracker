@@ -25,7 +25,8 @@ const STATUS = Object.fromEntries(STATUSES.map((s) => [s.id, s]));
 const ATS_LABEL = {
   workday: "Workday", smartrecruiters: "SmartRecruiters", greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby",
   recruitee: "Recruitee", teamtailor: "Teamtailor", personio: "Personio", oracle: "Oracle", successfactors: "SuccessFactors",
-  pinpoint: "Pinpoint", links: "Careers page", unknown: "Check by hand",
+  pinpoint: "Pinpoint", jibe: "Jibe", phenom: "Phenom", workable: "Workable", bamboohr: "BambooHR", feed: "Job feed",
+  sitemap: "Site map", links: "Page links", browser: "Browser", unknown: "By hand",
 };
 
 // ───────────────────────────── state ─────────────────────────────
@@ -52,7 +53,8 @@ const S = {
   drawer: null,          // { type: 'app'|'company', id|null }
   detect: null,          // detection preview in Companies
   coSectors: [],                 // Companies page: sectors shown (none = all)
-  coShow: "all",                 // all | watched | paused | manual
+  coShow: "all",                 // all | watched | paused | manual | failed
+  coLayout: (() => { try { return localStorage.getItem("jt.coLayout") || "table"; } catch { return "table"; } })(), // table | links (the careers pages, as tiles)
   coQuery: "",
   coAdd: false,                  // the "add a company" form is open
   newCount: 0,
@@ -1306,83 +1308,148 @@ function focusRow(id, field) {
 }
 
 // ───────────────────────────── companies ─────────────────────────────
+// Each company goes through the same four steps: its careers page → how the app reads it → the last check → the matches.
+const EXT = `<svg class="xi" viewBox="0 0 12 12" aria-hidden="true"><path d="M4.5 2.5H2.5v7h7v-2M7 2.5h2.5V5M9.5 2.5 5.5 6.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+// What went wrong, in words, with what to do about it.
+function plainError(msg) {
+  const m = String(msg ?? "");
+  if (!m) return "";
+  if (/\b404\b|not found/i.test(m)) return "The careers page link is broken. Open the company's site, find the new page and paste it under Edit.";
+  if (/\b(401|403)\b|forbidden/i.test(m)) return "The site blocks automatic reading. Open the careers page by hand.";
+  if (/\b429\b|too many/i.test(m)) return "The site asked the app to slow down. It will be tried again tomorrow.";
+  if (/\b5\d\d\b/.test(m)) return "The site's server had a problem. It will be tried again tomorrow.";
+  if (/statement timeout|canceling statement/i.test(m)) return "Saving this many postings took too long. It will be tried again tomorrow.";
+  if (/timed? ?out|no answer/i.test(m)) return "The site took too long to answer. It will be tried again tomorrow.";
+  if (/\b422\b|\b400\b/.test(m)) return "The job board refused the request. The reader's settings under Edit probably need fixing.";
+  return m;
+}
 function companyHealth(c) {
-  if (!c.active) return `<span class="health never">Paused</span>`;
-  if (c.ats === "unknown") return `<span class="health manual" title="This site can't be read automatically. Open it from the company name.">Check by hand</span>`;
+  if (!c.active) return `<span class="health never">Not watched</span>`;
+  if (c.ats === "unknown") return `<span class="health manual">Open by hand</span>`;
   const map = {
     ok: `${c.last_total} open ${c.last_total === 1 ? "posting" : "postings"}`,
     empty: "No postings found",
     error: "Check failed",
     unsupported: "Not supported yet",
     never: "Not checked yet",
+    queued: "Waiting its turn",
     running: "Checking…",
   };
-  return `<span class="health ${c.last_status}" title="${esc(c.last_error ?? "")}">${map[c.last_status] ?? c.last_status}</span>`;
+  return `<span class="health ${c.last_status}">${map[c.last_status] ?? c.last_status}</span>`;
+}
+const failed = (c) => c.active && c.ats !== "unknown" && ["error", "unsupported"].includes(c.last_status);
+// Which careers pages were opened from here, and when (this browser only).
+const VISITED_KEY = "jt.visited";
+function visited() { try { return JSON.parse(localStorage.getItem(VISITED_KEY) || "{}"); } catch { return {}; } }
+function markVisited(id) { try { const v = visited(); v[id] = Date.now(); localStorage.setItem(VISITED_KEY, JSON.stringify(v)); } catch {} }
+function visitedLabel(t) {
+  if (!t) return "";
+  const days = Math.floor((startOfDay(new Date()) - startOfDay(new Date(t))) / 864e5);
+  return days <= 0 ? "Opened today" : days === 1 ? "Opened yesterday" : `Opened ${days} days ago`;
+}
+function startOfDay(d) { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; }
+function careersLink(c, cls = "cp-link") {
+  if (!c.careers_url) return `<button type="button" class="linklike" data-act="edit-company" data-id="${c.id}">Add the careers page</button>`;
+  return `<a class="${cls}" href="${safeUrl(c.careers_url)}" target="_blank" rel="noopener" data-visit="${c.id}" title="${esc(c.careers_url)}"><span>${esc(hostOf(c.careers_url))}</span>${EXT}</a>`;
+}
+function readerCell(c) {
+  if (c.ats === "unknown") return `<span class="step-read manual" title="The app can't read this site">By hand</span>`;
+  return `<span class="step-read">${esc(ATS_LABEL[c.ats] ?? c.ats)}</span>`;
+}
+function checkCell(c) {
+  if (c.ats === "unknown") return `<span class="step-note">${esc(visitedLabel(visited()[c.id])) || "Not opened from here yet"}</span>`;
+  const when = c.active && c.last_run_at && !["queued", "running"].includes(c.last_status) ? ` <span class="faint small">${esc(relTime(c.last_run_at))}</span>` : "";
+  const why = c.active && ["error", "unsupported"].includes(c.last_status) && c.last_error ? `<span class="step-note err">${esc(plainError(c.last_error))}</span>` : "";
+  return `${companyHealth(c)}${when}${why}`;
 }
 const CATEGORIES = ["Oil & gas major", "Utility & grid", "Trading house", "Engineering & equipment", "Bank", "Infrastructure & pension fund",
   "Development bank", "Agency & regulator", "Market data & research", "Energy consulting", "Consulting"];
 function companiesView() {
   const d = S.detect, cos = S.companies, auto = (c) => c.ats !== "unknown";
   const read = cos.filter((c) => c.active && auto(c)).length, manual = cos.filter((c) => c.active && !auto(c)).length;
-  const off = cos.filter((c) => !c.active).length;
+  const off = cos.filter((c) => !c.active).length, bad = cos.filter(failed).length;
   const matches = cos.reduce((n, c) => n + (c.active ? c.matched_open ?? 0 : 0), 0);
   const sectors = [...new Set([...CATEGORIES, ...cos.map((c) => c.category ?? "")])].filter((x) => cos.some((c) => (c.category ?? "") === x));
   const q = fold(S.coQuery.trim());
-  const show = { all: () => true, watched: (c) => c.active, paused: (c) => !c.active, manual: (c) => !auto(c) };
-  const shown = cos.filter((c) => (!S.coSectors.length || S.coSectors.includes(c.category ?? "")) && show[S.coShow](c) && (!q || fold(c.name).includes(q)));
-  const seg = [["all", "All", cos.length], ["watched", "Watched", cos.length - off], ["paused", "Not watched", off], ["manual", "Checked by hand", cos.filter((c) => !auto(c)).length]];
-  const sectorOpts = (cur) => [...new Set([...CATEGORIES, ...sectors])].filter(Boolean)
-    .map((x) => `<option value="${esc(x)}" ${x === cur ? "selected" : ""}>${esc(x)}</option>`).join("") + `<option value="" ${!cur ? "selected" : ""}>No sector</option>`;
+  const show = { all: () => true, watched: (c) => c.active, paused: (c) => !c.active, manual: (c) => c.active && !auto(c), failed };
+  const shown = cos.filter((c) => (!S.coSectors.length || S.coSectors.includes(c.category ?? "")) && (show[S.coShow] ?? show.all)(c)
+    && (!q || fold(c.name).includes(q) || fold(hostOf(c.careers_url)).includes(q)));
+  const seg = [["all", "All", cos.length], ["watched", "Watched", cos.length - off], ["manual", "Open by hand", manual], ["failed", "Check failed", bad], ["paused", "Not watched", off]];
   const groups = sectors.map((sec) => [sec, shown.filter((c) => (c.category ?? "") === sec).sort((x, y) => x.name.localeCompare(y.name, "fr", { sensitivity: "base" }))]).filter(([, l]) => l.length);
-  const row = (c) => `<tr class="${c.active ? "" : "off"}">
+  const links = S.coLayout === "links";
+  const vis = visited();
+  const row = (c) => `<tr class="${c.active ? "" : "off"}" data-co-row="${c.id}">
       <td class="w-check"><input type="checkbox" data-watch="${c.id}" ${c.active ? "checked" : ""} aria-label="Watch ${esc(c.name)}"></td>
-      <td class="co"><span class="co-cell">${logoHtml(c.name, "sm")}${c.careers_url ? `<a href="${safeUrl(c.careers_url)}" target="_blank" rel="noopener" title="Open the careers page">${esc(c.name)}</a>` : esc(c.name)}</span>
-        <span class="co-sub">${esc(c.category || "No sector")}${c.big ? " · Big" : ""} · ${companyHealth(c)}</span></td>
-      <td class="hide-m"><select class="co-sector" data-co-sector-of="${c.id}" aria-label="Sector of ${esc(c.name)}">${sectorOpts(c.category ?? "")}</select></td>
+      <td class="co"><span class="co-cell">${logoHtml(c.name, "sm")}<span class="co-name">${esc(c.name)}</span></span>
+        <span class="co-sub">${careersLink(c)}${companyHealth(c)}${failed(c) && c.last_error ? `<span class="step-note err">${esc(plainError(c.last_error))}</span>` : ""}</span></td>
+      <td class="step hide-m">${careersLink(c)}</td>
+      <td class="step hide-m">${readerCell(c)}</td>
+      <td class="step check hide-m">${checkCell(c)}</td>
+      <td class="num">${c.active && c.matched_open ? `<a href="#inbox" data-co-inbox="${c.id}" title="Show these postings in the inbox">${c.matched_open}</a>` : `<span class="faint">–</span>`}</td>
       <td class="flag hide-m"><input type="checkbox" data-co-flag="big" data-id="${c.id}" ${c.big ? "checked" : ""} aria-label="${esc(c.name)} is a big company"></td>
       <td class="flag hide-m"><input type="checkbox" data-co-flag="in_field" data-id="${c.id}" ${c.in_field ? "checked" : ""} aria-label="Every role at ${esc(c.name)} is in my field"></td>
-      <td class="hide-m">${c.ats === "unknown" ? `<span class="health manual">Can't be read automatically</span>` : `<span class="src">${esc(ATS_LABEL[c.ats] ?? c.ats)}</span> ${companyHealth(c)}`}</td>
-      <td class="num">${c.active && c.matched_open ? `<a href="#inbox" data-co-inbox="${c.id}" title="Show these postings in the inbox">${c.matched_open}</a>` : ""}</td>
-      <td class="hide-m muted small">${c.ats !== "unknown" ? esc(relTime(c.last_run_at)) : ""}</td>
       <td class="row-actions-cell"><div class="row-actions">
-        ${c.ats !== "unknown" && c.active ? `<button class="btn sm ghost" data-act="run-one" data-id="${c.id}">Check now</button>` : ""}
+        ${auto(c) && c.active ? `<button class="btn sm ghost" data-act="run-one" data-id="${c.id}" ${["queued", "running"].includes(c.last_status) ? "disabled" : ""}>Check now</button>` : ""}
         <button class="btn sm ghost" data-act="edit-company" data-id="${c.id}">Edit</button>
       </div></td>
     </tr>`;
+  const tile = (c) => {
+    const status = !auto(c) ? "By hand" : c.last_status === "ok" ? `${c.last_total} open` : companyHealth(c).replace(/<[^>]+>/g, "");
+    const m = c.active && c.matched_open ? `<b>${c.matched_open} ${c.matched_open === 1 ? "match" : "matches"}</b>` : "";
+    return c.careers_url
+      ? `<a class="cp-tile${c.active ? "" : " off"}${vis[c.id] ? " seen" : ""}" href="${safeUrl(c.careers_url)}" target="_blank" rel="noopener" data-visit="${c.id}">
+          ${logoHtml(c.name, "sm")}<span class="cp-t"><span class="cp-name">${esc(c.name)}${EXT}</span><span class="cp-host">${esc(hostOf(c.careers_url))}</span>
+          <span class="cp-meta"><span class="${failed(c) ? "err" : !auto(c) ? "hand" : ""}">${esc(status)}</span>${m}${vis[c.id] ? `<span class="cp-seen">${esc(visitedLabel(vis[c.id]))}</span>` : ""}</span></span></a>`
+      : `<div class="cp-tile none">${logoHtml(c.name, "sm")}<span class="cp-t"><span class="cp-name">${esc(c.name)}</span>
+          <button type="button" class="linklike" data-act="edit-company" data-id="${c.id}">Add the careers page</button></span></div>`;
+  };
+  const stat = (key, n, label) => `<button type="button" class="${S.coShow === key ? "on" : ""}" data-co-show="${key}" aria-pressed="${S.coShow === key}"><b>${n}</b><span>${label}</span></button>`;
+  const step = (n, title, body, state) => `<li class="add-step ${state}"><span class="add-n">${n}</span><div class="add-b"><b>${title}</b>${body}</div></li>`;
+  const found = d && !d.loading && d.ok, tried = d && !d.loading;
   return `
     <div class="page-head">
-      <div class="grow"><h1>Companies</h1><p class="sub">The careers pages the scraper reads every morning at 06:30. Untick a company to stop watching it, and its postings leave your inbox. A sector's tick box watches or drops the whole sector.</p></div>
-      <button class="btn" data-act="run-all">Check all now</button>
+      <div class="grow"><h1>Companies</h1><p class="sub">Every company you watch, with a link to its careers page. Each morning from 06:30 the app reads the pages it can, a few at a time, and puts new matching postings in your inbox. Open the others by hand from here.</p></div>
+      <button class="btn" data-act="run-all" ${cos.some((c) => ["queued", "running"].includes(c.last_status)) ? "disabled" : ""}>${cos.some((c) => ["queued", "running"].includes(c.last_status)) ? "Checking…" : "Check all now"}</button>
       <button class="btn ${S.coAdd || d ? "" : "primary"}" data-act="toggle-add">${S.coAdd || d ? "Close" : "Add a company"}</button>
     </div>
-    <div class="co-stats">
-      <div><b>${read}</b><span>read automatically every morning</span></div>
-      <div><b>${manual}</b><span>watched, but their sites can't be read: open them by hand</span></div>
-      <div><b>${off}</b><span>not watched</span></div>
-      <div><b>${matches}</b><span>open postings match your keywords</span></div>
+    <div class="co-stats" role="group" aria-label="Show">
+      ${stat("watched", read, "read automatically every morning")}
+      ${stat("failed", bad, bad === 1 ? "check failed last time" : "checks failed last time")}
+      ${stat("manual", manual, "to open by hand")}
+      <a href="#inbox"><b>${matches}</b><span>open postings match your keywords</span></a>
     </div>
-    ${S.coAdd || d ? `<form class="panel panel-pad" id="add-company" style="margin-bottom:18px">
-      <div class="add-company">
-        <label class="field"><span>Company</span><input type="text" name="name" placeholder="e.g. Engie" required value="${esc(d?.name ?? "")}"></label>
-        <label class="field"><span>Careers page or a job link</span><input type="url" name="url" placeholder="https://…" required value="${esc(d?.url ?? "")}"></label>
-        <button class="btn primary" type="submit" ${d?.loading ? "disabled" : ""}>${d?.loading ? "Checking…" : "Check"}</button>
-      </div>
-      <p class="faint small" style="margin:8px 0 0">Paste the careers page, or any job link from the company: the app finds the job board behind it and shows what it can read before adding it.</p>
-      ${d && !d.loading ? detectResult(d) : ""}
-    </form>` : ""}
+    ${S.coAdd || d ? `<form class="panel panel-pad" id="add-company" style="margin-bottom:18px"><ol class="add-steps">
+      ${step(1, "Name and careers page", `<div class="add-company">
+          <label class="field"><span>Company</span><input type="text" name="name" placeholder="e.g. Engie" required value="${esc(d?.name ?? "")}"></label>
+          <label class="field"><span>Careers page or any job link</span><input type="url" name="url" placeholder="https://…" required value="${esc(d?.url ?? "")}"></label>
+          <button class="btn ${tried ? "" : "primary"}" type="submit" ${d?.loading ? "disabled" : ""}>${d?.loading ? "Looking…" : tried ? "Look again" : "Find the job board"}</button>
+        </div>`, tried ? "done" : "now")}
+      ${step(2, "What the app can read", tried ? detectResult(d) : d?.loading ? `<p class="muted small">Looking at the page…</p>` : `<p class="faint small">The app looks for the job board behind the link and reads a sample.</p>`, found ? "done" : tried ? "now warn" : "")}
+      ${step(3, "Add it", tried ? `<div class="toolbar" style="margin:4px 0 0">
+          <button class="btn sm primary" type="button" data-act="save-detected">${found ? `Add ${esc(d.name)}` : `Add ${esc(d.name)} to open by hand`}</button>
+          <span class="faint small">${found ? "It's checked right away, then every morning." : "It's listed with its careers page link, so you can open it from here."}</span></div>` : "", tried ? "now" : "")}
+    </ol></form>` : ""}
     <div class="toolbar">
-      <input class="search" type="search" id="co-q" placeholder="Search companies" value="${esc(S.coQuery)}">
+      <input class="search" type="search" id="co-q" placeholder="Search companies or sites" value="${esc(S.coQuery)}">
       <div class="seg" role="group" aria-label="Show">${seg.map(([k, l, n]) => `<button data-co-show="${k}" aria-pressed="${S.coShow === k}">${l} <span class="faint">${n}</span></button>`).join("")}</div>
+      <div class="spacer"></div>
+      <div class="seg" role="group" aria-label="Layout">
+        <button data-co-layout="table" aria-pressed="${!links}">Table</button><button data-co-layout="links" aria-pressed="${links}">Careers pages</button>
+      </div>
     </div>
     <div class="ifilters" role="group" aria-label="Sectors">
       ${sectors.map((x) => `<button type="button" class="ichip${S.coSectors.includes(x) ? " on" : ""}" data-co-sector="${esc(x)}" aria-pressed="${S.coSectors.includes(x)}"><b>${esc(x || "No sector")}</b><i>${cos.filter((c) => (c.category ?? "") === x).length}</i></button>`).join("")}
       ${S.coSectors.length ? `<button type="button" class="linklike" data-act="co-all-sectors">All sectors</button>` : ""}
     </div>
-    <div class="table-wrap"><table class="co-table">
-      <thead><tr><th class="w-check"><span class="sr">Watch</span></th><th>Company</th><th class="hide-m">Sector</th>
+    ${links ? `<div class="cp-hub">${groups.map(([sec, list]) => `<section><h3>${esc(sec || "No sector")} <span>${list.length}</span></h3>
+        <div class="cp-grid">${list.map(tile).join("")}</div></section>`).join("")}
+      ${shown.length ? `<p class="faint small">Pages you open from here are marked, in this browser, so you can see which ones you've been through.</p>` : `<div class="empty">${cos.length ? "No company matches." : "No companies yet."}</div>`}</div>`
+    : `<div class="table-wrap"><table class="co-table">
+      <thead><tr><th class="w-check"><span class="sr">Watch</span></th><th>Company</th>
+        <th class="step hide-m"><span class="st-n">1</span>Careers page</th><th class="step hide-m"><span class="st-n">2</span>Read by</th>
+        <th class="step hide-m"><span class="st-n">3</span>Last check</th><th class="num" title="Open postings that match your keywords"><span class="st-n hide-m">4</span>Matches</th>
         <th class="flag hide-m" title="Big company: postings in your relocation cities count too">Big</th>
-        <th class="flag hide-m" title="Every role here is in my field: only the level keywords, hidden words and locations apply">All roles</th>
-        <th class="hide-m">Source</th><th class="num" title="Open postings that match your keywords">Matches</th><th class="hide-m">Checked</th><th></th></tr></thead>
+        <th class="flag hide-m" title="Every role here is in my field: only the level keywords, hidden words and locations apply">All roles</th><th></th></tr></thead>
       ${groups.map(([sec, list]) => {
         const on = list.filter((c) => c.active).length;
         return `<tbody>
@@ -1390,21 +1457,16 @@ function companiesView() {
           <th colspan="8">${esc(sec || "No sector")} <span>${on} of ${list.length} watched</span></th></tr>
         ${list.map(row).join("")}</tbody>`;
       }).join("")}
-    </table>${shown.length ? "" : `<div class="empty">${cos.length ? "No company matches." : "No companies yet."}</div>`}</div>`;
+    </table>${shown.length ? "" : `<div class="empty">${cos.length ? "No company matches." : "No companies yet."}</div>`}</div>`}`;
 }
 function detectResult(d) {
   if (!d.ok) {
-    return `<div class="detect-result"><b>${d.detection ? `Found ${esc(ATS_LABEL[d.detection.ats])}, but the check failed.` : "No supported job board found at that link."}</b>
-      <p class="muted small" style="margin:6px 0 10px">${esc(d.error ?? "")} You can still add it; it'll be listed as not supported until an adapter exists.</p>
-      <button class="btn sm" type="button" data-act="save-detected">Add anyway</button></div>`;
+    return `<p class="muted small" style="margin:2px 0 0">${d.detection ? `It looks like ${esc(ATS_LABEL[d.detection.ats])}, but reading it failed: ${esc(plainError(d.error))}` : `No job board the app can read was found at that link.${d.error ? ` ${esc(plainError(d.error))}` : ""}`}
+      You can still add it: it will sit in the list with its link, to open by hand.</p>`;
   }
-  return `<div class="detect-result">
-    <b>${esc(ATS_LABEL[d.detection.ats])}: ${d.total} open ${d.total === 1 ? "posting" : "postings"} found.</b>
-    ${d.sample.length ? `<ul>${d.sample.slice(0, 5).map((p) => `<li>${esc(p.title)}${p.location ? ` <span class="faint">(${esc(p.location)})</span>` : ""}</li>`).join("")}</ul>` : ""}
-    <div class="toolbar" style="margin:12px 0 0">
-      <button class="btn sm primary" type="button" data-act="save-detected">Add ${esc(d.name)}</button>
-      <span class="faint small">Large boards can be narrowed with a country or keyword after adding (Edit).</span>
-    </div></div>`;
+  return `<p style="margin:2px 0 6px">${esc(ATS_LABEL[d.detection.ats])}: <b>${d.total} open ${d.total === 1 ? "posting" : "postings"}</b>.</p>
+    ${d.sample.length ? `<ul class="detect-sample">${d.sample.slice(0, 5).map((p) => `<li>${esc(p.title)}${p.location ? ` <span class="faint">(${esc(p.location)})</span>` : ""}</li>`).join("")}</ul>` : ""}
+    <p class="faint small" style="margin:6px 0 0">A large board can be narrowed to a country or keyword after adding, under Edit.</p>`;
 }
 async function detect(name, url) {
   S.detect = { name, url, loading: true };
@@ -1455,18 +1517,25 @@ async function runOne(id) {
 async function runAll() {
   const { data, error } = await sb.rpc("scrape_all");
   if (error) return fail(error, "Couldn't start the check");
-  toast(`Checking ${data} companies…`);
-  S.companies.forEach((c) => { if (c.active && c.ats !== "unknown") c.last_status = "running"; });
+  const mins = Math.max(1, Math.ceil((data ?? 0) / 6));
+  toast(`Checking ${data} companies, six a minute: about ${mins} ${mins === 1 ? "minute" : "minutes"}`);
+  S.companies.forEach((c) => { if (c.active && c.ats !== "unknown") c.last_status = "queued"; });
   render();
-  let ticks = 0;
-  const timer = setInterval(async () => {
-    ticks++;
+  watchRun();
+}
+// Refresh while companies are waiting or being checked, so the page shows each result as it comes in.
+let runTimer = null;
+function watchRun() {
+  if (runTimer) return;
+  const started = Date.now();
+  runTimer = setInterval(async () => {
+    if (document.hidden) return;
     await Promise.all([loadCore(), loadMatchCounts()]);
     if (S.view === "inbox") await loadInbox();
-    const running = S.companies.some((c) => c.last_status === "running");
+    const busy = S.companies.some((c) => ["queued", "running"].includes(c.last_status));
     if (!S.drawer) render();
-    if (!running || ticks > 30) { clearInterval(timer); toast("Check finished"); }
-  }, 4000);
+    if (!busy || Date.now() - started > 40 * 60e3) { clearInterval(runTimer); runTimer = null; if (!busy) toast("Check finished"); }
+  }, 10000);
 }
 async function loadMatchCounts() {
   const { data } = await sb.from("postings").select("company_id").eq("matched", true).eq("is_open", true).limit(5000);
@@ -2522,9 +2591,12 @@ document.addEventListener("click", async (e) => {
   if (S.imenu && !e.target.closest("[data-imenu]")) return closeImenu();
   const imenuBtn = e.target.closest("[data-imenu]");
   if (imenuBtn) return S.imenu?.key === imenuBtn.dataset.imenu ? closeImenu() : openImenu(imenuBtn.dataset.imenu, imenuBtn);
-  const coEl = e.target.closest("[data-co-sector], [data-co-show], [data-co-inbox]");
+  const visit = e.target.closest("[data-visit]");
+  if (visit) { markVisited(visit.dataset.visit); setTimeout(render, 300); return; } // the link opens in a new tab as usual
+  const coEl = e.target.closest("[data-co-sector], [data-co-show], [data-co-inbox], [data-co-layout]");
   if (coEl) {
-    if (coEl.dataset.coShow) { S.coShow = coEl.dataset.coShow; return render(); }
+    if (coEl.dataset.coLayout) { S.coLayout = coEl.dataset.coLayout; try { localStorage.setItem("jt.coLayout", S.coLayout); } catch {} return render(); }
+    if (coEl.dataset.coShow) { const k = coEl.dataset.coShow; S.coShow = S.coShow === k && coEl.closest(".co-stats") ? "all" : k; return render(); }
     if (coEl.dataset.coSector !== undefined) {
       const x = coEl.dataset.coSector;
       S.coSectors = S.coSectors.includes(x) ? S.coSectors.filter((y) => y !== x) : [...S.coSectors, x];
@@ -2684,6 +2756,7 @@ async function start(session) {
   }
   try { await loadCore(); } catch (err) { return fail(err, "Couldn't load your data"); }
   route();
+  if (S.companies.some((c) => ["queued", "running"].includes(c.last_status))) watchRun(); // the morning check is still going
   if (S.pendingLink) toast("Link ready: choose Save for later or Already applied.");
 }
 let booted = false;

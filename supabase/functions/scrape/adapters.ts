@@ -23,10 +23,20 @@ const UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
 const MAX_POSTINGS = 600;
 
+// Busy job boards answer "429 Too Many Requests" or a passing 5xx: wait and try again (twice), honouring Retry-After.
+const RETRY = new Set([429, 500, 502, 503, 504]);
+async function withRetry(go: () => Promise<Response>, url: string): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    const r = await go();
+    if (r.ok) return r;
+    if (!RETRY.has(r.status) || attempt >= 2) throw new Error(`${r.status} ${r.statusText} — ${url}`);
+    const wait = Math.min(10, Number(r.headers.get("retry-after")) || (attempt ? 6 : 2));
+    await r.body?.cancel();
+    await new Promise((res) => setTimeout(res, wait * 1000));
+  }
+}
 async function get(url: string, accept = "application/json"): Promise<Response> {
-  const r = await fetch(url, { headers: { "User-Agent": UA, Accept: accept, "Accept-Language": "fr-FR,fr;q=0.9,en;q=0.8" } });
-  if (!r.ok) throw new Error(`${r.status} ${r.statusText} — ${url}`);
-  return r;
+  return withRetry(() => fetch(url, { headers: { "User-Agent": UA, Accept: accept, "Accept-Language": "fr-FR,fr;q=0.9,en;q=0.8" } }), url);
 }
 async function getJson(url: string) {
   return (await get(url)).json();
@@ -35,12 +45,11 @@ async function getText(url: string, accept = "text/html,application/xhtml+xml,ap
   return (await get(url, accept)).text();
 }
 async function postJson(url: string, body: unknown) {
-  const r = await fetch(url, {
+  const r = await withRetry(() => fetch(url, {
     method: "POST",
     headers: { "User-Agent": UA, Accept: "application/json", "Content-Type": "application/json", "Accept-Language": "en-US" },
     body: JSON.stringify(body),
-  });
-  if (!r.ok) throw new Error(`${r.status} ${r.statusText} — ${url}`);
+  }), url);
   return r.json();
 }
 

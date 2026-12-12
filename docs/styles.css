@@ -645,7 +645,11 @@ table.stack tr.cat-head th {
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .co-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; margin-bottom: 18px;
   background: var(--line); border: 1px solid var(--line); border-radius: var(--radius-m); overflow: hidden; }
-.co-stats > div { background: var(--surface); padding: 12px 14px; display: grid; gap: 2px; align-content: start; }
+.co-stats > * { background: var(--surface); padding: 12px 14px; display: grid; gap: 2px; align-content: start; text-align: left;
+  border: 0; border-radius: 0; font: inherit; color: inherit; text-decoration: none; cursor: pointer; }
+.co-stats > *:hover { background: var(--sunk); }
+.co-stats > .on { background: var(--sunk); box-shadow: inset 0 -2px 0 var(--grid); }
+.co-stats > [data-co-show="failed"] b { color: var(--danger); }
 .co-stats b { font-size: 22px; font-weight: 750; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .co-stats span { font-size: 12.5px; color: var(--muted); line-height: 1.35; }
 .ichip i { font-style: normal; color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -668,13 +672,69 @@ table.stack tr.cat-head th {
 .co-table tr.sec-head th { font-size: 12px; font-weight: 750; letter-spacing: .03em; text-transform: uppercase; color: var(--ink); }
 .co-table tr.sec-head th span { text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--muted); margin-left: 8px; }
 .co-table .row-actions-cell { width: 1%; white-space: nowrap; }
+.co-table th.step, .co-table th.num { white-space: nowrap; }
+.st-n { display: inline-grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; margin-right: 6px;
+  background: var(--sunk); color: var(--muted); font-size: 10.5px; font-weight: 750; font-variant-numeric: tabular-nums; vertical-align: 1px; }
+.co-table td.step { font-size: 13px; }
+.co-table td.step.check { min-width: 200px; max-width: 320px; }
+.step-read { font-weight: 600; }
+.step-read.manual { color: var(--muted); }
+.step-note { display: block; font-size: 12px; color: var(--faint); line-height: 1.35; margin-top: 2px; }
+.step-note.err { color: var(--danger); }
+.co-name { overflow: hidden; text-overflow: ellipsis; }
+.cp-link { display: inline-flex; align-items: center; gap: 4px; max-width: 220px; color: var(--ink); font-weight: 500; text-decoration: none; }
+.cp-link > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.cp-link:hover { text-decoration: underline; text-underline-offset: 3px; color: var(--grid); }
+.xi { flex: none; width: 11px; height: 11px; color: var(--faint); }
+a:hover .xi { color: currentColor; }
+
+/* Careers pages: every link, as tiles to go through one by one */
+.cp-hub section { margin-bottom: 22px; }
+.cp-hub h3 { margin: 0 0 8px; font-size: 13px; font-weight: 750; color: var(--ink); }
+.cp-hub h3 span { font-weight: 500; color: var(--faint); margin-left: 6px; }
+.cp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+.cp-tile { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--radius-s); color: var(--ink); text-decoration: none; min-width: 0; }
+a.cp-tile:hover { border-color: var(--grid); }
+a.cp-tile:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.cp-tile.off { opacity: .55; }
+.cp-tile.seen { background: var(--sunk); }
+.cp-tile.none { border-style: dashed; }
+.cp-t { display: grid; gap: 1px; min-width: 0; }
+.cp-name { font-weight: 650; font-size: 13.5px; }
+.cp-name .xi { margin-left: 5px; vertical-align: -1px; }
+.cp-host { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; color: var(--muted); margin-top: 3px; }
+.cp-meta .err { color: var(--danger); }
+.cp-meta .hand { color: var(--ink); }
+.cp-meta b { color: var(--grid); font-weight: 650; }
+.cp-seen { color: var(--faint); }
+
+/* Adding a company, in three steps */
+.add-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+.add-step { display: grid; grid-template-columns: 26px 1fr; gap: 12px; align-items: start; }
+.add-n { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 750;
+  background: var(--sunk); color: var(--faint); }
+.add-step.now .add-n { background: var(--grid); color: var(--grid-ink); }
+.add-step.done .add-n { background: var(--s-accepted); color: #fff; }
+.add-step.warn .add-n { background: var(--s-interview); color: #fff; }
+.add-b { min-width: 0; padding-top: 2px; }
+.add-b > b { display: block; font-size: 13.5px; margin-bottom: 6px; }
+.add-step:not(.now):not(.done) .add-b > b { color: var(--faint); }
+.detect-sample { margin: 0; padding-left: 18px; color: var(--muted); font-size: 13px; }
 @media (max-width: 760px) {
   .co-stats { grid-template-columns: 1fr 1fr; }
   .co-stats b { font-size: 19px; }
   .co-table .hide-m { display: none; }
   .co-table th, .co-table td { padding: 9px 8px; }
   .co-table td.co { min-width: 0; }
-  .co-table .co-sub { display: block; font-weight: 400; font-size: 12px; color: var(--muted); margin-top: 3px; }
+  .co-table .co-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; font-weight: 400; font-size: 12px; color: var(--muted); margin-top: 3px; }
+  .co-table .co-sub { column-gap: 10px; }
+  .co-table .co-sub .cp-link { max-width: 170px; font-size: 12px; }
+  .co-table .co-sub .step-note { flex-basis: 100%; }
+  .cp-grid { grid-template-columns: 1fr 1fr; gap: 6px; }
+  .cp-tile { padding: 8px 9px; gap: 8px; }
+  .cp-tile .logo { display: none; }
   .co-table .co-sub .health { font-size: 12px; }
   .co-table .row-actions .btn { padding: 0 8px; }
   .co-table .row-actions [data-act="run-one"] { display: none; }
