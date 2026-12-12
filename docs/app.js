@@ -259,7 +259,7 @@ function inboxView() {
     });
     const label = (k) => esc(dayLabel(k).replace(/^on /, "")).replace(/^./, (c) => c.toUpperCase());
     body = `<div class="feed" id="feed">
-      <div class="feed-head" aria-hidden="true"><span>Company</span><span>Position</span><span>Type</span><span>Starts</span><span>Location</span><span>Posted</span><span></span></div>
+      <div class="feed-head" aria-hidden="true"><span>Company</span><span>Position</span><span>Type</span><span>Starts</span><span>Location</span><span>Posted</span><span>Source</span><span></span></div>
       ${groups.map((g) => `<section class="day-group">
         <h3 class="day-head">${label(g.key)} <span>${g.items.length} ${g.items.length === 1 ? "posting" : "postings"}</span></h3>
         <div class="day-list">${g.items.map(([p, i]) => postingRow(p, i)).join("")}</div>
@@ -297,6 +297,13 @@ function lastRun() {
   return S.companies.map((c) => c.last_run_at).filter(Boolean).sort().at(-1);
 }
 const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return ""; } };
+const SITE_READERS = ["links", "sitemap", "feed", "agent", "browser", "unknown"];
+function postingSource(p) {
+  if (p.via) { const b = p.via.replace(/ alerts$/, ""); return { label: b, title: `From your ${b} job alerts`, ext: true }; }
+  const c = S.companies.find((x) => x.id === p.company_id);
+  const board = c && !SITE_READERS.includes(c.ats) ? ATS_LABEL[c.ats] : null;
+  return { label: board ?? "Careers site", title: `From ${c?.name ?? "the company"}'s careers site${board ? ` (${board})` : ""}`, ext: false };
+}
 function postingRow(p, i) {
   const tracked = p.state === "tracked";
   const flag = p._starts ? windowFlag(readStart(p._starts)) : null;
@@ -305,10 +312,11 @@ function postingRow(p, i) {
       <a class="post-title" href="${safeUrl(p.url)}" target="_blank" rel="noopener">${esc(p.title)}</a>
       <span class="post-age">${!p.baseline && S.inboxTab === "new" ? `<i class="new-dot" title="New listing"></i>` : ""}${esc(p.posted_at ? postedAgo(p.posted_at).replace(" ago", "") : postedAgo(String(p.first_seen).slice(0, 10)).replace(" ago", ""))}</span>
       <div class="post-meta">
-        <span class="company" title="${esc(p.companies?.name ?? "")}">${logoHtml(p.companies?.name, "sm")}<span class="co-n">${esc(p.companies?.name)}</span>${p.via ? ` <span class="p-via">via ${esc(p.via.replace(/ alerts$/, ""))}</span>` : ""}</span>
+        <span class="company" title="${esc(p.companies?.name ?? "")}">${logoHtml(p.companies?.name, "sm")}<span class="co-n">${esc(p.companies?.name)}</span></span>
         <span class="p-tags">${KIND_LABEL[p.kind] ? `<span class="tag kind-${esc(p.kind)}">${KIND_LABEL[p.kind]}</span>` : ""}${!p.baseline && S.inboxTab === "new" ? `<span class="tag new">New listing</span>` : ""}${!p.is_open ? `<span class="tag closed">Closed</span>` : ""}${!p.matched && S.inboxTab !== "new" ? `<span class="tag">Outside your keywords</span>` : ""}</span>
         ${p.location ? `<span class="p-loc" title="${esc(p.location)}">${esc(p.location)}</span>` : ""}
         ${p._starts ? `<span class="p-start${flag ? ` start-${flag.kind}` : ""}"${flag ? ` title="${esc(flag.why)}"` : ""}><span class="p-start-l">Starts </span>${esc(p._starts)}</span>` : ""}
+        ${(() => { const src = postingSource(p); return `<span class="p-src${src.ext ? " ext" : ""}" title="${esc(src.title)}"><span class="p-src-l">via </span>${esc(src.label)}</span>`; })()}
         ${p.posted_at ? `<span class="p-posted">Posted ${esc(postedAgo(p.posted_at))}</span>` : `<span class="p-posted" title="This board doesn't publish posting dates">First seen ${esc(postedAgo(String(p.first_seen).slice(0, 10)))}</span>`}
       </div>
     </div>
