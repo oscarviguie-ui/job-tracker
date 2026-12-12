@@ -1131,3 +1131,16 @@ body.lp-open { overflow: hidden; }
   .day-head { display: none; } /* each posting shows its age on the right instead */
   .post.active { box-shadow: inset 2px 0 0 var(--focus); }
 }
+
+/* ── prepare an application (in the application drawer) ── */
+.prep { margin: 0 0 18px; padding: 12px 14px; border-radius: var(--radius-m); background: color-mix(in oklab, var(--grid) 6%, var(--surface)); border: 1px solid color-mix(in oklab, var(--grid) 18%, var(--line)); }
+.prep-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 8px; }
+.prep-fields { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto; gap: 8px; align-items: end; }
+.prep p { margin: 8px 0 0; }
+.lp-for { display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: color-mix(in oklab, var(--grid) 8%, var(--surface)); border-bottom: 1px solid var(--line); font-size: 13.5px; }
+.lp-for > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lp-done { color: var(--s-accepted); font-weight: 600; font-size: 13px; }
+@media (max-width: 760px) {
+  .prep-fields { grid-template-columns: 1fr; }
+  .lp-for { padding: 6px 12px; font-size: 12.5px; }
+}

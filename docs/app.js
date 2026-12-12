@@ -1887,7 +1887,8 @@ function suggestedFileName(st) {
 let lpTimer = null;
 const lpFiles = new Map();  // letter id + file path → the downloaded file
 const lpStates = new Map(); // letter id → its open copy, edits included, kept while the tracker is open
-async function openLetterEditor(id) {
+async function openLetterEditor(id, prep = null) {
+  if (prep) { lpFlush(); lpStates.delete(id); if (S.letterEdit?.letter.id === id) S.letterEdit = null; }
   if (S.letterEdit?.letter.id === id) return;
   lpFlush();
   const letter = S.letters.find((x) => x.id === id);
@@ -1900,7 +1901,7 @@ async function openLetterEditor(id) {
   }
   const ext = (letter.file_name.match(/\.([a-z0-9]{1,5})$/i)?.[1] ?? "").toLowerCase();
   const kind = ext === "docx" ? "docx" : ext === "pdf" ? "pdf" : ["txt", "md"].includes(ext) ? "text" : "other";
-  S.letterEdit = { letter, ext, kind, rows: [], fileName: letter.file_name, nameTouched: false, blob: null, loading: true, dirty: new Set() };
+  S.letterEdit = { letter, ext, kind, rows: [], fileName: letter.file_name, nameTouched: false, blob: null, loading: true, dirty: new Set(), prep };
   lpStates.set(id, S.letterEdit);
   if (S.view === "letters" && lpDocked()) render(); else lpMount();
   try {
@@ -1927,6 +1928,13 @@ async function openLetterEditor(id) {
       st.text = await blob.text();
       st.rows = guessReplacements(st.text);
     }
+    if (st.prep && (kind === "docx" || kind === "text")) {
+      const app = S.apps.find((x) => x.id === st.prep.appId);
+      const co = st.rows.find((r) => r.label === "Company");
+      if (app && co) co.replace = app.company ?? "";
+      if (app?.role) st.rows.push({ find: "", replace: app.role, label: "Role" });
+      st.fileName = suggestedFileName(st);
+    }
     st.loading = false;
     lpMount();
     await lpRefresh();
@@ -1952,7 +1960,7 @@ function lpStep(d) {
 function lpRowHtml(r, i) {
   return `<div class="lp-row" data-lp-row="${i}">
     <span class="lp-label">${esc(r.label || "Text")}</span>
-    <input type="text" value="${esc(r.find)}" data-lp-find placeholder="${r.label === "Company" ? "Company name as it is in the letter" : "Text in the letter"}" aria-label="Find">
+    <input type="text" value="${esc(r.find)}" data-lp-find placeholder="${r.label === "Company" ? "Company name as it is in the letter" : r.label === "Role" ? "The role as the letter names it" : "Text in the letter"}" aria-label="Find">
     <span class="lp-arrow" aria-hidden="true">→</span>
     <input type="text" value="${esc(r.replace)}" data-lp-rep list="lp-names" placeholder="${r.label === "Company" ? "New company" : "Replace with"}" aria-label="Replace with">
     <span class="lp-n" data-lp-n></span>
@@ -1986,10 +1994,15 @@ function lpMount() {
       <div class="lp-acts">
         ${st.kind === "docx" ? `<button class="btn" data-lp="print" ${st.loading ? "disabled" : ""}><span class="lp-long">Print / save as </span>PDF</button>
           <button class="btn" data-lp="save-copy" ${st.loading ? "disabled" : ""}>Save <span class="lp-long">as new letter</span><span class="lp-short">a copy</span></button>` : ""}
-        <button class="btn primary" data-lp="download" ${st.loading || st.error ? "disabled" : ""}>Download</button>
+        <button class="btn ${st.prep ? "" : "primary"}" data-lp="download" ${st.loading || st.error ? "disabled" : ""}>Download</button>
         ${lpDocked() ? `<button class="btn ghost lp-close" data-lp="close" aria-label="Close the preview">×</button>` : ""}
       </div>
     </header>
+    ${st.prep ? (() => { const app = S.apps.find((x) => x.id === st.prep.appId); return `<div class="lp-for">
+      <span>For <b>${esc(app?.company ?? "")}</b>${app?.role ? ` · ${esc(app.role)}` : ""}</span>
+      ${st.attached ? `<span class="lp-done">Saved as ${esc(st.attached)} and noted on the application</span>`
+        : `<button class="btn primary sm" data-lp="attach" ${st.loading || st.error ? "disabled" : ""}>Save and attach</button>`}
+    </div>`; })() : ""}
     <div class="lp-body ${editable ? "" : "lp-only-preview"}">
       <aside class="lp-edit">
         ${editable ? `<h3>Change in this copy</h3>
@@ -2080,6 +2093,7 @@ function lpBind(root) {
     if (act === "download") return lpDownload();
     if (act === "print") return lpPrint();
     if (act === "save-copy") return lpSaveCopy();
+    if (act === "attach") return lpAttach();
   });
 }
 
@@ -2331,7 +2345,62 @@ async function lpSaveCopy() {
   const { data, error } = await sb.from("letters").insert({ name: name.replace(/\.[^.]+$/, "").replace(/[_]+/g, " ").trim(), category: st.letter.category, ...file }).select().single();
   if (error) { await sb.storage.from("letters").remove([file.file_path]); return fail(error, "Couldn't save the copy"); }
   S.letters.push(data);
-  toast(`Saved "${data.name}" to your letters`);
+  if (!st.prep) toast(`Saved "${data.name}" to your letters`);
+  return data;
+}
+
+// ───────────────────────────── prepare an application ─────────────────────────────
+// From an application row: pick a base letter (and the CV you'll send), open a copy with the company and today's
+// date already swapped in, then save it to Letters and note on the row what was sent.
+const isCv = (l) => /(^|[^a-z])cv([^a-z]|$)|resume|résumé/i.test(`${l.name} ${l.file_name}`);
+const SECTOR_LETTER = { "Energy consulting": "Energy consulting", Consulting: "Energy consulting", "Oil & gas major": "Energy major", "Utility & grid": "Energy major",
+  "Engineering & equipment": "Energy major", "Trading house": "Trading / markets", "Market data & research": "Trading / markets", Bank: "Project finance / banks",
+  "Infrastructure & pension fund": "Project finance / banks", "Development bank": "Project finance / banks", "Agency & regulator": "Energy major" };
+function prefGet(k) { try { return JSON.parse(localStorage.getItem("jt.prep") || "{}")[k]; } catch { return undefined; } }
+function prefSet(k, v) { try { const o = JSON.parse(localStorage.getItem("jt.prep") || "{}"); o[k] = v; localStorage.setItem("jt.prep", JSON.stringify(o)); } catch {} }
+function prepareHtml(a) {
+  const docs = sortedLetters().filter((l) => /\.(docx|txt|md)$/i.test(l.file_name));
+  const letters = docs.filter((l) => !isCv(l)), cvs = sortedLetters().filter(isCv);
+  if (!letters.length) return `<section class="prep"><b>Prepare the application</b><p class="faint small">Upload a Word cover letter on the Letters page to prepare applications from it.</p></section>`;
+  // The letter for this company's sector, else the one used last, else the first.
+  const sector = S.companies.find((c) => c.name.toLowerCase() === (a.company ?? "").toLowerCase())?.category;
+  const want = SECTOR_LETTER[sector];
+  const pick = letters.find((l) => want && (l.category === want || l.name.toLowerCase().includes(want.split(" ")[0].toLowerCase())))?.id
+    ?? letters.find((l) => l.id === prefGet("letter"))?.id ?? letters[0].id;
+  const cv = cvs.find((l) => l.id === prefGet("cv"))?.id ?? cvs[0]?.id;
+  return `<section class="prep">
+    <div class="prep-head"><b>Prepare the application</b>${a.documents ? `<span class="faint small">Sent so far: ${esc(a.documents)}</span>` : ""}</div>
+    <div class="prep-fields">
+      <label class="field"><span>Cover letter to start from</span><select id="prep-letter">${letters.map((l) => `<option value="${l.id}" ${l.id === pick ? "selected" : ""}>${esc(l.name)}</option>`).join("")}</select></label>
+      <label class="field"><span>CV you'll send</span><select id="prep-cv"><option value="">None</option>${cvs.map((l) => `<option value="${l.id}" ${l.id === cv ? "selected" : ""}>${esc(l.name)}</option>`).join("")}</select></label>
+      <button class="btn primary" type="button" data-act="prepare-open">Open the letter</button>
+    </div>
+    <p class="faint small">Opens a copy with ${esc(a.company || "the company")} and today's date already in. Edit it like a Word file, then <b>Save and attach</b>.</p>
+  </section>`;
+}
+function prepareOpen() {
+  const app = S.apps.find((x) => x.id === S.drawer?.id);
+  const letterId = Number($("#prep-letter")?.value), cvId = Number($("#prep-cv")?.value) || null;
+  if (!app || !letterId) return;
+  prefSet("letter", letterId); prefSet("cv", cvId);
+  S.prepare = { appId: app.id, letterId, cvId };
+  S.drawer = null;
+  if (location.hash === "#letters") route(); else location.hash = "#letters";
+}
+async function lpAttach() {
+  const st = S.letterEdit, prep = st?.prep;
+  const app = S.apps.find((x) => x.id === prep?.appId);
+  if (!app) return;
+  const saved = await lpSaveCopy();
+  if (!saved) return;
+  const cv = S.letters.find((l) => l.id === prep.cvId);
+  const documents = [`Cover letter: ${saved.file_name}`, cv ? `CV: ${cv.file_name}` : ""].filter(Boolean).join(" · ");
+  const { error } = await sb.from("applications").update({ documents }).eq("id", app.id);
+  if (error) return fail(error, "Saved the letter, but couldn't note it on the application");
+  app.documents = documents;
+  st.attached = saved.file_name;
+  lpMount(); await lpRefresh();
+  toast(`Saved and noted on ${app.company}: download it or print to PDF when you're ready`);
 }
 
 // ───────────────────────────── drawer ─────────────────────────────
@@ -2348,6 +2417,7 @@ function drawerHtml() {
       ${a.url ? `<a class="btn sm" href="${safeUrl(a.url)}" target="_blank" rel="noopener">Open posting</a>` : ""}
       <button class="btn sm ghost" data-act="close" aria-label="Close">Close</button></div>
     <form class="drawer-body" id="app-form">
+      ${d.id ? prepareHtml(a) : ""}
       <div class="fields">
         ${f("company", "Company")}
         <label class="field"><span>Company website <span class="faint">(for the logo)</span></span><input type="text" name="brand_domain" placeholder="e.g. engie.com" value="${esc(brandFor(a.company)?.domain ?? "")}"></label>
@@ -2698,6 +2768,7 @@ document.addEventListener("click", async (e) => {
     case "clear-sort": S.sort = { key: null, dir: 1 }; return render();
     case "clear-filters": clearFilters(); S.appsQuery = ""; return render();
     case "toggle-add": S.coAdd = !(S.coAdd || S.detect); S.detect = null; return render();
+    case "prepare-open": return prepareOpen();
     case "how-matching": S.howMatching = !S.howMatching; return render();
     case "co-all-sectors": S.coSectors = []; return render();
     case "co-clear": S.coSectors = []; S.coShow = "all"; S.coQuery = ""; S.coMenu = null; return render();
@@ -2755,6 +2826,7 @@ async function route() {
   } catch (err) { fail(err, "Couldn't load"); }
   render();
   window.scrollTo(0, 0);
+  if (S.view === "letters" && S.prepare) { const p = S.prepare; S.prepare = null; openLetterEditor(p.letterId, p); }
 }
 window.addEventListener("hashchange", route);
 
