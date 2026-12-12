@@ -251,7 +251,7 @@ function inboxView() {
     }</div></div>`;
   } else {
     let lastDay = "";
-    body = `<div class="feed" id="feed"><div class="feed-head" aria-hidden="true"><span>Posting</span><span>Company</span><span>Where</span><span>Starts</span><span>Type</span><span>Posted</span><span></span></div>${rows.map((p, i) => {
+    body = `<div class="feed" id="feed"><div class="feed-head" aria-hidden="true"><span>Company</span><span>Position</span><span>Type</span><span>Starts</span><span>Location</span><span>Posted</span><span></span></div>${rows.map((p, i) => {
       const dayKey = String(p.posted_sort ?? "").slice(0, 10);
       const head = dayKey !== lastDay ? `<div class="day-head">${esc(dayLabel(dayKey).replace(/^on /, "")).replace(/^./, (c) => c.toUpperCase())}</div>` : "";
       lastDay = dayKey;
@@ -292,7 +292,7 @@ const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ""); 
 function postingRow(p, i) {
   const tracked = p.state === "tracked";
   const flag = p._starts ? windowFlag(readStart(p._starts)) : null;
-  return `<div class="post ${i === S.cursor ? "active" : ""}" data-i="${i}" data-posting="${p.id}">
+  return `<div class="post${i % 2 ? " alt" : ""}${i === S.cursor ? " active" : ""}" data-i="${i}" data-posting="${p.id}">
     <div class="post-body">
       <a class="post-title" href="${safeUrl(p.url)}" target="_blank" rel="noopener">${esc(p.title)}</a>
       <span class="post-age">${!p.baseline && S.inboxTab === "new" ? `<i class="new-dot" title="New listing"></i>` : ""}${esc(p.posted_at ? postedAgo(p.posted_at).replace(" ago", "") : postedAgo(String(p.first_seen).slice(0, 10)).replace(" ago", ""))}</span>
