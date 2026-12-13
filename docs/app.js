@@ -54,7 +54,8 @@ const S = {
   detect: null,          // detection preview in Companies
   coSectors: [],                 // Companies page: sectors shown (none = all)
   coShow: "all",                 // all | watched | paused | manual | failed
-  coMenu: null,                  // the open dropdown on the Companies page: sector | show
+  coMenu: null,
+  spotClosed: (() => { try { return !!localStorage.getItem("jt.spotClosed"); } catch { return false; } })(),                  // the open dropdown on the Companies page: sector | show
   coLayout: (() => { try { return localStorage.getItem("jt.coLayout") || "table"; } catch { return "table"; } })(), // table | links (the careers pages, as tiles)
   coQuery: "",
   coAdd: false,                  // the "add a company" form is open
@@ -112,7 +113,7 @@ async function loadCore() {
     sb.from("companies").select("*").order("name"),
     sb.from("applications").select("*").order("id", { ascending: true }),
     sb.from("settings").select("*").eq("id", 1).single(),
-    sb.from("postings").select("id", { count: "exact", head: true }).eq("state", "new").eq("matched", true).eq("is_open", true),
+    sb.from("postings").select("id", { count: "exact", head: true }).eq("state", "new").eq("matched", true).eq("is_open", true).gte("posted_sort", newSince()),
     sb.from("brands").select("*"),
     sb.from("letters").select("*").order("category").order("name"),
   ]);
@@ -147,7 +148,7 @@ async function loadInbox() {
   S.cursor = Math.min(S.cursor, Math.max(0, data.rows.length - 1));
 }
 async function refreshCount() {
-  const { count } = await sb.from("postings").select("id", { count: "exact", head: true }).eq("state", "new").eq("matched", true).eq("is_open", true);
+  const { count } = await sb.from("postings").select("id", { count: "exact", head: true }).eq("state", "new").eq("matched", true).eq("is_open", true).gte("posted_sort", newSince());
   S.newCount = count ?? 0;
 }
 
@@ -263,7 +264,7 @@ function inboxView() {
     });
     const label = (k) => esc(dayLabel(k).replace(/^on /, "")).replace(/^./, (c) => c.toUpperCase());
     const cols = `<span class="dh-col">Position</span><span class="dh-col">Contract</span><span class="dh-col">Starts</span><span class="dh-col">Location</span><span class="dh-col">Posted</span><span class="dh-col">Source</span><span></span>`;
-    body = `<div class="feed" id="feed">
+    body = `${spotlightHtml(rows)}<div class="feed" id="feed">
       ${groups.map((g) => `<section class="day-group"><div class="day-list">
         <div class="day-head"><span class="dh-date"><b>${label(g.key)}</b> <span>${g.items.length} ${g.items.length === 1 ? "posting" : "postings"}</span></span>${cols}</div>
         ${g.items.map(([p, i]) => postingRow(p, i)).join("")}
@@ -320,6 +321,88 @@ function dayChecks(day) {
     ? `<span><b>${d.failed} of ${d.checked}</b> careers-page checks failed that day</span><span class="df-names" title="${esc(names.join(", "))}">${esc(list)}</span><button type="button" class="linklike" data-act="show-failed">See why</button>`
     : `<span>All ${d.checked} careers-page checks worked that day</span>`}</div>`;
 }
+// "New for you" covers postings from the last 45 days (older ones still open stay under "All open postings").
+function newSince() { const d = new Date(); d.setDate(d.getDate() - 45); return d.toLocaleDateString("en-CA", { timeZone: "Europe/Paris" }); }
+
+// ───────────────────────────── spotlight ─────────────────────────────
+// The few postings most worth a look right now, scored on start window, level, themes, freshness, employer,
+// the sectors you actually track, location and red flags. Each pick says why it was chosen.
+const SPOT_THEMES = [[/market|march[ée]/i, "markets"], [/trad(ing|er)|n[ée]goce/i, "trading"], [/power|electric|[ée]lectri/i, "power"],
+  [/\bgas\b|\bgaz\b|lng|gnl/i, "gas & LNG"], [/project financ|financement de projet|infrastructure/i, "project finance"],
+  [/m&a|fusion|acquisition|transaction/i, "M&A"], [/transition|renewabl|renouvel|climat|decarbon|d[ée]carbon/i, "transition"]];
+const SPOT_PARIS = /paris|[îi]le-de-france|la d[ée]fense|courbevoie|puteaux|nanterre|rueil|boulogne|issy|saint-denis|garenne|levallois|neuilly/i;
+const SPOT_FLAGS = /\bsenior\b|\bsr\.?\b|\blead\b|head of|\bmanager\b|director|principal|\b([3-9]|1\d)\+?\s*(years|yrs|ans)/i;
+function spotlightPicks(rows) {
+  const st = S.settings ?? {}, today0 = today();
+  const hasWindow = !!(st.available_from || st.available_until);
+  const sectorCount = {};
+  for (const a of S.apps) { const c = S.companies.find((x) => x.id === a.company_id || x.name === a.company); if (c?.category) sectorCount[c.category] = (sectorCount[c.category] ?? 0) + 1; }
+  const topSector = Math.max(1, ...Object.values(sectorCount));
+  const reloc = (st.relocation_locations ?? []).map((x) => x.toLowerCase());
+  const scored = rows.filter((p) => p.state === "new" && p.matched && p.is_open && !p.application_id).map((p) => {
+    const why = []; let score = 0;
+    const c = S.companies.find((x) => x.id === p.company_id);
+    const text = `${p.title} ${p.summary ?? ""}`;
+    if (p._startsOn) {
+      const flag = windowFlag({ from: p._startsOn, to: p._startsOn });
+      if (flag) return null;                                        // starts outside your window: never spotlighted
+      if (hasWindow) { score += 30; why.push([30, "Starts inside your window"]); }
+    } else if (p.starts === "ASAP" && st.available_from && st.available_from > today0) return null;
+    if (p.kind === "internship" || p.kind === "graduate" || p.kind === "vie") { score += 20; why.push([20, "The level you're after"]); }
+    else if (/junior|analyst|analyste|associate|stagiaire|entry/i.test(p.title)) { score += 12; why.push([12, "Entry-level role"]); }
+    const themes = SPOT_THEMES.filter(([re]) => re.test(p.title)).map(([, l]) => l);
+    if (themes.length) { const t = Math.min(15, themes.length * 5); score += t; why.push([t, themes.slice(0, 2).join(" · ")]); }
+    const age = Math.max(0, Math.round((new Date(today0) - new Date(String(p.posted_sort ?? today0).slice(0, 10))) / 864e5));
+    const fresh = age <= 2 ? 15 : age <= 7 ? 8 : age <= 21 ? 3 : 0;
+    if (fresh) { score += fresh; why.push([fresh, age === 0 ? "Posted today" : `Posted ${age} ${age === 1 ? "day" : "days"} ago`]); }
+    if (c?.priority) { score += 15; why.push([15, "A company you starred"]); } else if (c?.big) { score += 5; why.push([5, "Big employer"]); }
+    const sc = sectorCount[c?.category] ? Math.round(10 * sectorCount[c.category] / topSector) : 0;
+    if (sc) { score += sc; why.push([sc, `${c.category}: a sector you track`]); }
+    if (SPOT_PARIS.test(p.location ?? "")) { score += 10; why.push([10, "Paris area"]); }
+    else if (reloc.some((r) => r && (p.location ?? "").toLowerCase().includes(r))) { score += 3; why.push([3, "One of your relocation cities"]); }
+    if (SPOT_FLAGS.test(text)) score -= 20;
+    return { p, score, why: why.sort((x, y) => y[0] - x[0]).slice(0, 3).map(([, l]) => l) };
+  }).filter((x) => x && x.score >= 35).sort((x, y) => y.score - x.score);
+  const perCo = {}, picks = [];
+  for (const x of scored) {
+    const k = x.p.company_id + "|" + (x.p.via ? x.p.company : "");
+    if ((perCo[k] = (perCo[k] ?? 0) + 1) > 2) continue;
+    picks.push(x);
+    if (picks.length === 5) break;
+  }
+  return picks;
+}
+function spotlightHtml(rows) {
+  S.spotIds = new Set();
+  if (S.inboxTab !== "new") return "";
+  const picks = spotlightPicks(rows);
+  S.spotIds = new Set(picks.map(({ p }) => p.id));
+  if (!picks.length) return "";
+  const shut = S.spotClosed;
+  const card = ({ p, why }) => {
+    const i = rows.indexOf(p), k = postingContract(p);
+    return `<article class="spot-card" data-posting="${p.id}">
+      <div class="spot-co">${logoHtml(p.companies?.name, "sm")}<span>${esc(p.companies?.name)}</span><i class="spot-mark" aria-hidden="true">★</i></div>
+      <a class="spot-title" href="${safeUrl(p.url)}" target="_blank" rel="noopener" title="${esc(p.title)}">${esc(p.title)}</a>
+      <div class="spot-facts"><span class="tag ${KIND_LABEL[p.kind] ? `kind-${esc(p.kind)}` : "kind-job"}">${esc(k.base)}</span>${p._starts ? `<span>Starts ${esc(p._starts)}</span>` : ""}${p.location ? `<span class="p-loc">${ICON_PIN}${esc(p.location.split(",")[0])}</span>` : ""}</div>
+      ${S.spotWhy?.has(p.id) ? `<ul class="spot-why">${why.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}
+      <div class="spot-acts">
+        <button type="button" class="spot-why-btn" data-act="spot-why" data-id="${p.id}" aria-expanded="${!!S.spotWhy?.has(p.id)}">Why<span aria-hidden="true">${ICON_CARET}</span></button>
+        ${p.url ? `<a class="icon-btn" href="${safeUrl(p.url)}" target="_blank" rel="noopener" title="Open the ad" aria-label="Open the ad">${ICON_OPEN}</a>` : ""}
+        <button class="btn sm primary" data-act="track" data-id="${p.id}" data-i="${i}">Track</button>
+        <button class="icon-btn" data-act="dismiss" data-id="${p.id}" title="Dismiss" aria-label="Dismiss">${ICON_X}</button>
+      </div>
+    </article>`;
+  };
+  return `<section class="spotlight${shut ? " shut" : ""}">
+    <button type="button" class="spot-head" data-act="spot-toggle" aria-expanded="${!shut}">
+      <span class="spot-star" aria-hidden="true">★</span><b>Spotlight</b>
+      <span class="spot-sub">${shut ? picks.map(({ p }) => esc(p.companies?.name)).join(" · ") : `Your ${picks.length} best ${picks.length === 1 ? "match" : "matches"} right now`}</span>
+      <span class="spot-chev" aria-hidden="true">${ICON_CARET}</span>
+    </button>
+    ${shut ? "" : `<div class="spot-row">${picks.map(card).join("")}</div>`}
+  </section>`;
+}
 const SITE_READERS = ["links", "sitemap", "feed", "agent", "browser", "unknown"];
 function postingSource(p) {
   if (p.via) { const b = p.via.replace(/ alerts$/, ""); return { label: b, title: `From your ${b} job alerts`, ext: true }; }
@@ -332,7 +415,7 @@ function postingRow(p, i) {
   const flag = p._starts ? windowFlag(readStart(p._starts)) : null;
   return `<div class="post${i === S.cursor ? " active" : ""}" data-i="${i}" data-posting="${p.id}">
     <div class="post-body">
-      <a class="post-title" href="${safeUrl(p.url)}" target="_blank" rel="noopener">${esc(p.title)}</a>
+      <a class="post-title" href="${safeUrl(p.url)}" target="_blank" rel="noopener">${S.spotIds?.has(p.id) ? `<i class="spot-mark" title="In your spotlight">★</i>` : ""}${esc(p.title)}</a>
       <span class="post-age">${!p.baseline && S.inboxTab === "new" ? `<i class="new-dot" title="New listing"></i>` : ""}${esc(p.posted_at ? postedAgo(p.posted_at).replace(" ago", "") : postedAgo(String(p.first_seen).slice(0, 10)).replace(" ago", ""))}</span>
       <div class="post-meta">
         <span class="company" title="${esc(p.companies?.name ?? "")}">${logoHtml(p.companies?.name, "sm")}<span class="co-n">${esc(p.companies?.name)}</span></span>
@@ -2807,6 +2890,8 @@ document.addEventListener("click", async (e) => {
     case "clear-filters": clearFilters(); S.appsQuery = ""; return render();
     case "toggle-add": S.coAdd = !(S.coAdd || S.detect); S.detect = null; return render();
     case "prepare-open": return prepareOpen();
+    case "spot-why": { S.spotWhy ??= new Set(); const k = Number(el.dataset.id); S.spotWhy.has(k) ? S.spotWhy.delete(k) : S.spotWhy.add(k); return render(); }
+    case "spot-toggle": S.spotClosed = !S.spotClosed; try { localStorage.setItem("jt.spotClosed", S.spotClosed ? "1" : ""); } catch {} return render();
     case "show-failed": S.coShow = "failed"; S.coSectors = []; S.coQuery = ""; location.hash = "#companies"; return;
     case "how-matching": S.howMatching = !S.howMatching; return render();
     case "co-all-sectors": S.coSectors = []; return render();
