@@ -1275,3 +1275,13 @@ body.lp-open { overflow: hidden; }
 .spot-card:has(.spot-why) { border-color: color-mix(in oklab, var(--grid) 35%, var(--line)); border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 .spot-row { overflow: visible; }
 @media (max-width: 1250px) { .spot-row { overflow-x: auto; padding-bottom: 12px; } .spot-card .spot-why { position: static; border: 0; box-shadow: none; padding: 4px 0 0; } .spot-card:has(.spot-why) { border-radius: 12px; } }
+
+/* spotlight settings: sentences with small point inputs */
+.spot-set > h2 { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.spot-set > h2 .faint { font-weight: 500; }
+.spot-set > h2 .linklike { margin-left: auto; font-size: 12.5px; font-weight: 500; }
+.pts-line { margin: 0 0 8px; font-size: 13.5px; line-height: 2.1; color: var(--ink); }
+input.pts { width: 58px; height: 30px !important; padding: 0 6px; text-align: center; font-variant-numeric: tabular-nums; border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--surface); font: inherit; font-size: 13.5px; }
+.kind-checks { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: -2px 0 10px; }
+label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; cursor: pointer; }
+.set-field .chips { margin-bottom: 4px; }

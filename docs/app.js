@@ -327,48 +327,56 @@ function newSince() { const d = new Date(); d.setDate(d.getDate() - 45); return 
 // ───────────────────────────── spotlight ─────────────────────────────
 // The few postings most worth a look right now, scored on start window, level, themes, freshness, employer,
 // the sectors you actually track, location and red flags. Each pick says why it was chosen.
-const SPOT_THEMES = [[/market|march[ée]/i, "markets"], [/trad(ing|er)|n[ée]goce/i, "trading"], [/power|electric|[ée]lectri/i, "power"],
-  [/\bgas\b|\bgaz\b|lng|gnl/i, "gas & LNG"], [/project financ|financement de projet|infrastructure/i, "project finance"],
-  [/m&a|fusion|acquisition|transaction/i, "M&A"], [/transition|renewabl|renouvel|climat|decarbon|d[ée]carbon/i, "transition"]];
-const SPOT_PARIS = /paris|[îi]le-de-france|la d[ée]fense|courbevoie|puteaux|nanterre|rueil|boulogne|issy|saint-denis|garenne|levallois|neuilly/i;
-const SPOT_FLAGS = /\bsenior\b|\bsr\.?\b|\blead\b|head of|\bmanager\b|director|principal|\b([3-9]|1\d)\+?\s*(years|yrs|ans)/i;
+const SPOT_DEFAULTS = {
+  picks: 5, perCompany: 2, minScore: 35,
+  window: 30, outsideWindow: true,
+  level: 20, levelKinds: ["internship", "graduate", "vie"], levelWordsPts: 12, levelWords: ["junior", "analyst", "analyste", "associate", "stagiaire", "entry level"],
+  theme: 5, themeMax: 15, themes: ["market", "marché", "trading", "power", "électricité", "gas", "gaz", "LNG", "project finance", "infrastructure", "M&A", "transition", "renewable", "renouvelable", "climat"],
+  fresh2: 15, fresh7: 8, fresh21: 3,
+  big: 5, sector: 10,
+  home: 10, homePlaces: ["Paris", "Île-de-France", "La Défense", "Courbevoie", "Puteaux", "Nanterre", "Rueil", "Boulogne", "Issy", "Saint-Denis", "La Garenne", "Levallois", "Neuilly"],
+  reloc: 3,
+  flags: 20, flagWords: ["senior", "lead", "manager", "director", "principal", "head of", "3+ years", "5+ years"],
+};
+const spotCfg = () => ({ ...SPOT_DEFAULTS, ...(S.settings?.spotlight ?? {}) });
+const hasWord = (text, words) => { const t = fold(text); return words.filter((w) => w && t.includes(fold(w))); };
 function spotlightPicks(rows) {
-  const st = S.settings ?? {}, today0 = today();
+  const st = S.settings ?? {}, cfg = spotCfg(), today0 = today();
   const hasWindow = !!(st.available_from || st.available_until);
   const sectorCount = {};
   for (const a of S.apps) { const c = S.companies.find((x) => x.id === a.company_id || x.name === a.company); if (c?.category) sectorCount[c.category] = (sectorCount[c.category] ?? 0) + 1; }
   const topSector = Math.max(1, ...Object.values(sectorCount));
-  const reloc = (st.relocation_locations ?? []).map((x) => x.toLowerCase());
+  const reloc = st.relocation_locations ?? [];
+  const add = (why, pts, label) => { if (pts) why.push([pts, label]); return pts || 0; };
   const scored = rows.filter((p) => p.state === "new" && p.matched && p.is_open && !p.application_id).map((p) => {
     const why = []; let score = 0;
     const c = S.companies.find((x) => x.id === p.company_id);
-    const text = `${p.title} ${p.summary ?? ""}`;
     if (p._startsOn) {
       const flag = windowFlag({ from: p._startsOn, to: p._startsOn });
-      if (flag) return null;                                        // starts outside your window: never spotlighted
-      if (hasWindow) { score += 30; why.push([30, "Starts inside your window"]); }
-    } else if (p.starts === "ASAP" && st.available_from && st.available_from > today0) return null;
-    if (p.kind === "internship" || p.kind === "graduate" || p.kind === "vie") { score += 20; why.push([20, "The level you're after"]); }
-    else if (/junior|analyst|analyste|associate|stagiaire|entry/i.test(p.title)) { score += 12; why.push([12, "Entry-level role"]); }
-    const themes = SPOT_THEMES.filter(([re]) => re.test(p.title)).map(([, l]) => l);
-    if (themes.length) { const t = Math.min(15, themes.length * 5); score += t; why.push([t, themes.slice(0, 2).join(" · ")]); }
+      if (flag && cfg.outsideWindow) return null;
+      if (!flag && hasWindow) score += add(why, cfg.window, "Starts inside your window");
+    }
+    if (cfg.levelKinds.includes(p.kind)) score += add(why, cfg.level, "The level you're after");
+    else if (hasWord(p.title, cfg.levelWords).length) score += add(why, cfg.levelWordsPts, "Entry-level title");
+    const themes = [...new Set(hasWord(p.title, cfg.themes).map((w) => w.toLowerCase()))];
+    if (themes.length) score += add(why, Math.min(cfg.themeMax, themes.length * cfg.theme), themes.slice(0, 3).join(" · "));
     const age = Math.max(0, Math.round((new Date(today0) - new Date(String(p.posted_sort ?? today0).slice(0, 10))) / 864e5));
-    const fresh = age <= 2 ? 15 : age <= 7 ? 8 : age <= 21 ? 3 : 0;
-    if (fresh) { score += fresh; why.push([fresh, age === 0 ? "Posted today" : `Posted ${age} ${age === 1 ? "day" : "days"} ago`]); }
-    if (c?.priority) { score += 15; why.push([15, "A company you starred"]); } else if (c?.big) { score += 5; why.push([5, "Big employer"]); }
-    const sc = sectorCount[c?.category] ? Math.round(10 * sectorCount[c.category] / topSector) : 0;
-    if (sc) { score += sc; why.push([sc, `${c.category}: a sector you track`]); }
-    if (SPOT_PARIS.test(p.location ?? "")) { score += 10; why.push([10, "Paris area"]); }
-    else if (reloc.some((r) => r && (p.location ?? "").toLowerCase().includes(r))) { score += 3; why.push([3, "One of your relocation cities"]); }
-    if (SPOT_FLAGS.test(text)) score -= 20;
+    const fresh = age <= 2 ? cfg.fresh2 : age <= 7 ? cfg.fresh7 : age <= 21 ? cfg.fresh21 : 0;
+    score += add(why, fresh, age === 0 ? "Posted today" : `Posted ${age} ${age === 1 ? "day" : "days"} ago`);
+    if (c?.big) score += add(why, cfg.big, "Big employer");
+    const sc = sectorCount[c?.category] ? Math.round(cfg.sector * sectorCount[c.category] / topSector) : 0;
+    score += add(why, sc, `${c?.category}: a sector you track`);
+    if (hasWord(p.location ?? "", cfg.homePlaces).length) score += add(why, cfg.home, "In your home area");
+    else if (hasWord(p.location ?? "", reloc).length) score += add(why, cfg.reloc, "One of your relocation cities");
+    if (hasWord(`${p.title} ${p.summary ?? ""}`, cfg.flagWords).length) score -= Math.abs(cfg.flags);
     return { p, score, why: why.sort((x, y) => y[0] - x[0]).slice(0, 3).map(([, l]) => l) };
-  }).filter((x) => x && x.score >= 35).sort((x, y) => y.score - x.score);
+  }).filter((x) => x && x.score >= cfg.minScore).sort((x, y) => y.score - x.score);
   const perCo = {}, picks = [];
   for (const x of scored) {
     const k = x.p.company_id + "|" + (x.p.via ? x.p.company : "");
-    if ((perCo[k] = (perCo[k] ?? 0) + 1) > 2) continue;
+    if ((perCo[k] = (perCo[k] ?? 0) + 1) > cfg.perCompany) continue;
     picks.push(x);
-    if (picks.length === 5) break;
+    if (picks.length >= cfg.picks) break;
   }
   return picks;
 }
@@ -1713,6 +1721,7 @@ function settingsView() {
         </div></div></div>
       <div class="set-row"><div class="set-label"><b>Follow up after</b><p>Flag applications with no reply after this many days.</p></div><div class="set-field"><input type="number" name="follow_up_days" min="1" max="120" value="${s.follow_up_days}" style="max-width:120px" aria-label="Days before a follow-up"></div></div>
       </section>
+      ${spotlightSettings()}
       <div class="set-save"><button class="btn primary" type="submit">Save</button><span class="faint small">Saving re-checks every stored posting against these filters.</span></div>
     </form>
     <div class="panel panel-pad set-account">
@@ -1721,6 +1730,39 @@ function settingsView() {
       <button class="btn ghost" data-act="sign-out">Sign out</button>
     </div>`;
 }
+// Spotlight settings: points per signal and the word lists behind them.
+const SPOT_LISTS = ["levelWords", "themes", "homePlaces", "flagWords"];
+function spotlightSettings() {
+  const c = spotCfg();
+  for (const k of SPOT_LISTS) S.settings[`spot_${k}`] ??= [...c[k]];
+  const n = (name, v, max = 100) => `<input class="pts" type="number" name="sp_${name}" min="0" max="${max}" value="${esc(v)}" aria-label="${name}">`;
+  const row = (t, h, body) => `<div class="set-row"><div class="set-label"><b>${t}</b>${h ? `<p>${h}</p>` : ""}</div><div class="set-field">${body}</div></div>`;
+  const kinds = [["internship", "Internship"], ["graduate", "Graduate programme"], ["vie", "VIE"], ["apprenticeship", "Apprenticeship"], ["job", "Other jobs"]];
+  return `<section class="set-group spot-set"><h2>Spotlight <span class="faint">how the top of your inbox picks its postings</span>
+      <button type="button" class="linklike" data-act="spot-reset">Back to defaults</button></h2>
+    ${row("Picks", "How many, and how varied.", `<p class="pts-line">Show ${n("picks", c.picks, 10)} picks, at most ${n("perCompany", c.perCompany, 10)} from one company, each scoring at least ${n("minScore", c.minScore, 300)} points.</p>`)}
+    ${row("Start date", "Uses your start window, set just above.", `<p class="pts-line">${n("window", c.window)} points when it starts inside your window.</p>
+      <label class="check"><input type="checkbox" name="sp_outsideWindow" ${c.outsideWindow ? "checked" : ""}> Never spotlight postings that start outside it</label>`)}
+    ${row("Level", "The kind of position you're after.", `<p class="pts-line">${n("level", c.level)} points for</p>
+      <div class="kind-checks">${kinds.map(([k, l]) => `<label class="check"><input type="checkbox" name="sp_kind_${k}" ${c.levelKinds.includes(k) ? "checked" : ""}> ${l}</label>`).join("")}</div>
+      <p class="pts-line">otherwise ${n("levelWordsPts", c.levelWordsPts)} points when the title has one of these words</p>${chipEditor("spot_levelWords", S.settings.spot_levelWords, "Add a word and press Enter")}`)}
+    ${row("Themes", "Topics you most want to work on, found in the title.", `<p class="pts-line">${n("theme", c.theme)} points per theme, up to ${n("themeMax", c.themeMax)}</p>${chipEditor("spot_themes", S.settings.spot_themes, "Add a theme and press Enter")}`)}
+    ${row("Freshness", "Earlier applications get read.", `<p class="pts-line">${n("fresh2", c.fresh2)} posted in the last 2 days · ${n("fresh7", c.fresh7)} within a week · ${n("fresh21", c.fresh21)} within 3 weeks</p>`)}
+    ${row("Employer", "Sectors are weighted by how many applications you've tracked in each.", `<p class="pts-line">${n("big", c.big)} for a big employer · up to ${n("sector", c.sector)} for the sector you track most</p>`)}
+    ${row("Location", "Relocation cities are the ones set under Where.", `<p class="pts-line">${n("home", c.home)} points in your home area · ${n("reloc", c.reloc)} in a relocation city</p>${chipEditor("spot_homePlaces", S.settings.spot_homePlaces, "Add a place and press Enter")}`)}
+    ${row("Red flags", "Signs the role is too senior, in the title or the ad's summary.", `<p class="pts-line">minus ${n("flags", Math.abs(c.flags))} points when it mentions</p>${chipEditor("spot_flagWords", S.settings.spot_flagWords, "Add a word and press Enter")}`)}
+  </section>`;
+}
+function readSpotlight(form) {
+  const v = (k) => Math.max(0, Number(form[`sp_${k}`]?.value) || 0);
+  const out = { outsideWindow: !!form.sp_outsideWindow?.checked,
+    levelKinds: ["internship", "graduate", "vie", "apprenticeship", "job"].filter((k) => form[`sp_kind_${k}`]?.checked) };
+  for (const k of ["picks", "perCompany", "minScore", "window", "level", "levelWordsPts", "theme", "themeMax", "fresh2", "fresh7", "fresh21", "big", "sector", "home", "reloc", "flags"]) out[k] = v(k);
+  out.picks = Math.max(1, Math.min(10, out.picks || SPOT_DEFAULTS.picks));
+  out.perCompany = Math.max(1, out.perCompany || 1);
+  for (const k of SPOT_LISTS) out[k] = S.settings[`spot_${k}`] ?? SPOT_DEFAULTS[k];
+  return out;
+}
 async function saveSettings(form) {
   const patch = {
     include_keywords: S.settings.include_keywords, role_keywords: S.settings.role_keywords ?? [],
@@ -1728,6 +1770,7 @@ async function saveSettings(form) {
     follow_up_days: Number(form.follow_up_days.value) || 14, updated_at: new Date().toISOString(),
     available_from: form.available_from.value ? `${form.available_from.value}-01` : null,
     available_until: form.available_until.value ? `${form.available_until.value}-01` : null,
+    spotlight: readSpotlight(form),
   };
   const { error } = await sb.from("settings").update(patch).eq("id", 1);
   if (error) return fail(error, "Couldn't save");
@@ -2750,8 +2793,13 @@ function bindView() {
   void main;
 }
 
+// Spotlight settings are kept as a draft while you edit, so adding a word to a list doesn't reset the points.
+document.addEventListener("input", (e) => {
+  if (e.target.name?.startsWith("sp_") && e.target.form?.id === "settings-form") S.settings.spotlight = readSpotlight(e.target.form);
+});
 document.addEventListener("change", (e) => {
   const t = e.target;
+  if (t.name?.startsWith("sp_") && t.form?.id === "settings-form") S.settings.spotlight = readSpotlight(t.form);
   if (t.dataset.watch) return setWatched([Number(t.dataset.watch)], t.checked);
   if (t.dataset.watchSector !== undefined) return setWatched(t.dataset.ids.split(",").map(Number), t.checked);
   if (t.dataset.coSectorOf) return updateCompanies([Number(t.dataset.coSectorOf)], { category: t.value || null }, `Moved to ${t.value || "No sector"}`);
@@ -2893,6 +2941,7 @@ document.addEventListener("click", async (e) => {
     case "spot-why": { S.spotWhy ??= new Set(); const k = Number(el.dataset.id); S.spotWhy.has(k) ? S.spotWhy.delete(k) : S.spotWhy.add(k); return render(); }
     case "spot-toggle": S.spotClosed = !S.spotClosed; try { localStorage.setItem("jt.spotClosed", S.spotClosed ? "1" : ""); } catch {} return render();
     case "show-failed": S.coShow = "failed"; S.coSectors = []; S.coQuery = ""; location.hash = "#companies"; return;
+    case "spot-reset": S.settings.spotlight = {}; for (const k of SPOT_LISTS) delete S.settings[`spot_${k}`]; render(); return toast("Spotlight back to its defaults. Save to keep them.");
     case "how-matching": S.howMatching = !S.howMatching; return render();
     case "co-all-sectors": S.coSectors = []; return render();
     case "co-clear": S.coSectors = []; S.coShow = "all"; S.coQuery = ""; S.coMenu = null; return render();
