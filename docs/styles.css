@@ -1263,3 +1263,15 @@ body.lp-open { overflow: hidden; }
 .spot-why { flex: 0 0 auto; }
 .spot-card { gap: 6px; }
 .spot-row { align-items: start; }
+/* every spotlight card the same size: fixed lines for company, title (2), facts (1); the reasons open as a panel over the content below */
+.spot-row { align-items: stretch; }
+.spot-card { position: relative; }
+.spot-facts { flex-wrap: nowrap; overflow: hidden; white-space: nowrap; }
+.spot-facts > * { flex: none; }
+.spot-facts .p-loc { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.spot-acts { margin-top: auto; }
+.spot-card .spot-why { position: absolute; z-index: 5; left: -1px; right: -1px; top: calc(100% - 6px); padding: 8px 12px 10px; background: var(--surface);
+  border: 1px solid color-mix(in oklab, var(--grid) 35%, var(--line)); border-top: 0; border-radius: 0 0 12px 12px; box-shadow: 0 10px 20px rgba(0, 0, 0, .08); }
+.spot-card:has(.spot-why) { border-color: color-mix(in oklab, var(--grid) 35%, var(--line)); border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.spot-row { overflow: visible; }
+@media (max-width: 1250px) { .spot-row { overflow-x: auto; padding-bottom: 12px; } .spot-card .spot-why { position: static; border: 0; box-shadow: none; padding: 4px 0 0; } .spot-card:has(.spot-why) { border-radius: 12px; } }

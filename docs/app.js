@@ -385,13 +385,13 @@ function spotlightHtml(rows) {
       <div class="spot-co">${logoHtml(p.companies?.name, "sm")}<span>${esc(p.companies?.name)}</span><i class="spot-mark" aria-hidden="true">★</i></div>
       <a class="spot-title" href="${safeUrl(p.url)}" target="_blank" rel="noopener" title="${esc(p.title)}">${esc(p.title)}</a>
       <div class="spot-facts"><span class="tag ${KIND_LABEL[p.kind] ? `kind-${esc(p.kind)}` : "kind-job"}">${esc(k.base)}</span>${p._starts ? `<span>Starts ${esc(p._starts)}</span>` : ""}${p.location ? `<span class="p-loc">${ICON_PIN}${esc(p.location.split(",")[0])}</span>` : ""}</div>
-      ${S.spotWhy?.has(p.id) ? `<ul class="spot-why">${why.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}
       <div class="spot-acts">
         <button type="button" class="spot-why-btn" data-act="spot-why" data-id="${p.id}" aria-expanded="${!!S.spotWhy?.has(p.id)}">Why<span aria-hidden="true">${ICON_CARET}</span></button>
         ${p.url ? `<a class="icon-btn" href="${safeUrl(p.url)}" target="_blank" rel="noopener" title="Open the ad" aria-label="Open the ad">${ICON_OPEN}</a>` : ""}
         <button class="btn sm primary" data-act="track" data-id="${p.id}" data-i="${i}">Track</button>
         <button class="icon-btn" data-act="dismiss" data-id="${p.id}" title="Dismiss" aria-label="Dismiss">${ICON_X}</button>
       </div>
+      ${S.spotWhy?.has(p.id) ? `<ul class="spot-why">${why.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}
     </article>`;
   };
   return `<section class="spotlight${shut ? " shut" : ""}">
