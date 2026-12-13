@@ -328,7 +328,7 @@ function newSince() { const d = new Date(); d.setDate(d.getDate() - 45); return 
 // The few postings most worth a look right now, scored on start window, level, themes, freshness, employer,
 // the sectors you actually track, location and red flags. Each pick says why it was chosen.
 const SPOT_DEFAULTS = {
-  picks: 5, perCompany: 2, minScore: 35,
+  enabled: true, picks: 5, perCompany: 2, minScore: 35,
   window: 30, outsideWindow: true,
   level: 20, levelKinds: ["internship", "graduate", "vie"], levelWordsPts: 12, levelWords: ["junior", "analyst", "analyste", "associate", "stagiaire", "entry level"],
   theme: 5, themeMax: 15, themes: ["market", "marché", "trading", "power", "électricité", "gas", "gaz", "LNG", "project finance", "infrastructure", "M&A", "transition", "renewable", "renouvelable", "climat"],
@@ -382,7 +382,7 @@ function spotlightPicks(rows) {
 }
 function spotlightHtml(rows) {
   S.spotIds = new Set();
-  if (S.inboxTab !== "new") return "";
+  if (S.inboxTab !== "new" || spotCfg().enabled === false) return "";
   const picks = spotlightPicks(rows);
   S.spotIds = new Set(picks.map(({ p }) => p.id));
   if (!picks.length) return "";
@@ -1740,6 +1740,7 @@ function spotlightSettings() {
   const kinds = [["internship", "Internship"], ["graduate", "Graduate programme"], ["vie", "VIE"], ["apprenticeship", "Apprenticeship"], ["job", "Other jobs"]];
   return `<section class="set-group spot-set"><h2>Spotlight <span class="faint">how the top of your inbox picks its postings</span>
       <button type="button" class="linklike" data-act="spot-reset">Back to defaults</button></h2>
+    ${row("Show it", "Turn it off if the picks aren't useful: the inbox goes back to the plain list, and no stars.", `<label class="check"><input type="checkbox" name="sp_enabled" ${c.enabled !== false ? "checked" : ""}> Show the spotlight at the top of "New for you"</label>`)}
     ${row("Picks", "How many, and how varied.", `<p class="pts-line">Show ${n("picks", c.picks, 10)} picks, at most ${n("perCompany", c.perCompany, 10)} from one company, each scoring at least ${n("minScore", c.minScore, 300)} points.</p>`)}
     ${row("Start date", "Uses your start window, set just above.", `<p class="pts-line">${n("window", c.window)} points when it starts inside your window.</p>
       <label class="check"><input type="checkbox" name="sp_outsideWindow" ${c.outsideWindow ? "checked" : ""}> Never spotlight postings that start outside it</label>`)}
@@ -1755,7 +1756,7 @@ function spotlightSettings() {
 }
 function readSpotlight(form) {
   const v = (k) => Math.max(0, Number(form[`sp_${k}`]?.value) || 0);
-  const out = { outsideWindow: !!form.sp_outsideWindow?.checked,
+  const out = { enabled: !!form.sp_enabled?.checked, outsideWindow: !!form.sp_outsideWindow?.checked,
     levelKinds: ["internship", "graduate", "vie", "apprenticeship", "job"].filter((k) => form[`sp_kind_${k}`]?.checked) };
   for (const k of ["picks", "perCompany", "minScore", "window", "level", "levelWordsPts", "theme", "themeMax", "fresh2", "fresh7", "fresh21", "big", "sector", "home", "reloc", "flags"]) out[k] = v(k);
   out.picks = Math.max(1, Math.min(10, out.picks || SPOT_DEFAULTS.picks));

@@ -1285,3 +1285,4 @@ input.pts { width: 58px; height: 30px !important; padding: 0 6px; text-align: ce
 .kind-checks { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: -2px 0 10px; }
 label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; cursor: pointer; }
 .set-field .chips { margin-bottom: 4px; }
+.spot-set:has([name=sp_enabled]:not(:checked)) .set-row:not(:first-of-type) { opacity: .45; }
