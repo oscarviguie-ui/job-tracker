@@ -3,7 +3,9 @@
 // database, and a reload starts the demo afresh.
 import * as D from "./data.js";
 
-const db = {
+// demo.html starts blank, as a new person would find it; demo.html?sample loads Camille's filled-in tracker.
+export const SAMPLE = new URLSearchParams(location.search).has("sample");
+const db = SAMPLE ? {
   companies: structuredClone(D.companies),
   applications: structuredClone(D.applications),
   application_events: structuredClone(D.events),
@@ -11,8 +13,17 @@ const db = {
   settings: [structuredClone(D.settings)],
   letters: structuredClone(D.letters),
   brands: [],
+} : {
+  companies: [], applications: [], application_events: [], postings: [], letters: [], brands: [],
+  settings: [{ ...structuredClone(D.BLANK_SETTINGS), updated_at: new Date().toISOString() }],
 };
-const files = new Map(Object.entries(D.files));
+const files = new Map(SAMPLE ? Object.entries(D.files) : []);
+// Column defaults the database fills in on a new row.
+const DEFAULTS = {
+  companies: { ats: "unknown", config: {}, active: true, in_field: false, big: false, last_status: "never", last_total: null, last_new: null, last_run_at: null, last_error: null, category: null, country: null, notes: null, search: null },
+  applications: { status: "saved", priority: null, season: 1 },
+  letters: { category: null },
+};
 const nextId = (rows) => Math.max(0, ...rows.map((r) => Number(r.id) || 0)) + 1;
 const now = () => new Date().toISOString();
 const clone = (x) => (x == null ? x : structuredClone(x));
@@ -64,7 +75,7 @@ class Query {
       if (this.opts?.head) return { data: null, count: out.length, error: null };
     } else if (this.op === "insert" || this.op === "upsert") {
       out = [].concat(this.payload).map((p) => {
-        const row = { id: nextId(rows), created_at: now(), updated_at: now(), ...clone(p) };
+        const row = { id: nextId(rows), created_at: now(), updated_at: now(), ...clone(DEFAULTS[this.table] ?? {}), ...clone(p) };
         if (this.table === "application_events") row.at = row.at ?? now();
         rows.push(row);
         if (this.table === "applications") onApplication(row, null);
@@ -144,7 +155,7 @@ function inbox(p = {}) {
 const RPC = {
   is_owner: () => true,
   inbox: ({ p }) => inbox(p),
-  check_days: () => D.checkDays,
+  check_days: () => (SAMPLE ? D.checkDays : {}),
   rematch_postings: () => 0,
   scrape_all: () => { throw new Error("Demo: the morning check doesn't run on the demo page"); },
 };
@@ -155,7 +166,7 @@ const FUNCTIONS = {
 };
 
 export function createClient() {
-  const user = { id: "demo", email: D.PERSON.email, user_metadata: { name: D.PERSON.name } };
+  const user = SAMPLE ? { id: "demo", email: D.PERSON.email, user_metadata: { name: D.PERSON.name } } : { id: "demo-new", email: "new.user@example.com" };
   const session = { user, access_token: "demo" };
   return {
     from: (t) => new Query(t),

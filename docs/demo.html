@@ -22,8 +22,10 @@
     }
     .demo-badge b { font-weight: 650; }
     .demo-badge .demo-who { color: var(--muted); }
+    .demo-badge .short { display: none; }
+    .demo-badge a.demo-alt { background: transparent; color: var(--ink); border: 1px solid var(--line); }
     .demo-badge a { padding: 4px 10px; border-radius: 999px; background: var(--grid); color: #fff; text-decoration: none; font-weight: 600; white-space: nowrap; }
-    @media (max-width: 700px) { .demo-badge { top: 8px; right: 10px; font-size: 12px; } .demo-badge .demo-who { display: none; } }
+    @media (max-width: 700px) { .demo-badge { top: 8px; right: 10px; font-size: 12px; } .demo-badge .demo-who, .demo-badge .long { display: none; } .demo-badge .short { display: inline; } .demo-badge a { padding: 4px 8px; } }
   </style>
   <script>
     // Keep the demo's remembered filters and layout choices apart from the real tracker's (same website).
@@ -50,13 +52,21 @@
   <div id="app"><div class="boot">Loading the demo…</div></div>
   <div id="toast" role="status" aria-live="polite"></div>
   <div class="demo-badge" role="note">
-    <span><b>Demo</b> <span class="demo-who">· Camille Bernard, supply chain · sample data</span></span>
+    <span><b>Demo</b> <span class="demo-who" id="demo-who">· new user, empty profile</span></span>
+    <a class="demo-alt" id="demo-alt" href="?sample"><span class="long">See a filled-in example</span><span class="short">Example</span></a>
     <a href="./">My tracker</a>
   </div>
   <script type="module">
-    // Hand the tracker Camille's sectors and letter types, then start it on the sample data.
+    // Blank by default, as a new person would find the tracker. With ?sample, Camille's filled-in tracker
+    // (her own sectors and letter types too). Following a link between the two reloads the page, which resets it.
     import { PROFILE } from "./demo/data.js";
-    globalThis.JT_PROFILE = PROFILE;
+    if (new URLSearchParams(location.search).has("sample")) {
+      globalThis.JT_PROFILE = PROFILE;
+      document.getElementById("demo-who").textContent = "· Camille Bernard, supply chain · sample data";
+      const alt = document.getElementById("demo-alt");
+      alt.href = "demo.html";
+      alt.innerHTML = '<span class="long">Start blank</span><span class="short">Blank</span>';
+    }
     await import("./app.js");
   </script>
 </body>

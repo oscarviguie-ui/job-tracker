@@ -39,6 +39,12 @@ export const settings = {
   },
 };
 
+// What a brand-new person starts with: every list empty, nothing chosen yet.
+export const BLANK_SETTINGS = {
+  id: 1, include_keywords: [], role_keywords: [], exclude_keywords: [], locations: [], relocation_locations: [],
+  follow_up_days: 7, current_season: 1, available_from: null, available_until: null, spotlight: {},
+};
+
 const co = (id, name, category, ats, country, extra = {}) => ({
   id, name, category, ats, country, careers_url: `https://careers.${name.toLowerCase().normalize("NFD").replace(/[^a-z]/g, "")}.example/jobs`,
   config: {}, search: null, active: true, notes: null, last_run_at: at(0, 5), last_status: "ok", last_error: null,
