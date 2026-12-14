@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+  <title>Job Tracker demo</title>
+  <meta name="description" content="The job tracker as another person would see it, with a made-up profile and sample data.">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#F2F4F3" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#141A18" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23173A33'/%3E%3Crect x='6' y='19' width='4' height='7' fill='%2338A3A5'/%3E%3Crect x='12' y='13' width='4' height='13' fill='%23E8B33A'/%3E%3Crect x='18' y='9' width='4' height='17' fill='%234F7BE8'/%3E%3Crect x='24' y='5' width='4' height='21' fill='%2341B07A'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:ital,wght@0,400..800;1,400..600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <style>
+    /* The demo badge sits in the empty right end of the top bar. */
+    .demo-badge {
+      position: fixed; top: 10px; right: 16px; z-index: 25; display: flex; align-items: center; gap: 8px;
+      padding: 6px 8px 6px 12px; border-radius: 999px; font-size: 13px; line-height: 1.2;
+      background: var(--surface); border: 1px solid var(--line); box-shadow: 0 2px 10px rgba(15, 22, 20, .08);
+    }
+    .demo-badge b { font-weight: 650; }
+    .demo-badge .demo-who { color: var(--muted); }
+    .demo-badge a { padding: 4px 10px; border-radius: 999px; background: var(--grid); color: #fff; text-decoration: none; font-weight: 600; white-space: nowrap; }
+    @media (max-width: 700px) { .demo-badge { top: 8px; right: 10px; font-size: 12px; } .demo-badge .demo-who { display: none; } }
+  </style>
+  <script>
+    // Keep the demo's remembered filters and layout choices apart from the real tracker's (same website).
+    (function () {
+      function scoped(real, prefix) {
+        var mem = {};
+        function k(key) { return prefix + key; }
+        return {
+          getItem: function (key) { try { return real.getItem(k(key)); } catch (e) { return key in mem ? mem[key] : null; } },
+          setItem: function (key, v) { try { real.setItem(k(key), String(v)); } catch (e) { mem[key] = String(v); } },
+          removeItem: function (key) { try { real.removeItem(k(key)); } catch (e) { delete mem[key]; } },
+          clear: function () {}, key: function () { return null; }, length: 0,
+        };
+      }
+      try { Object.defineProperty(window, "localStorage", { value: scoped(window.localStorage, "jt-demo/"), configurable: true }); } catch (e) {}
+      try { Object.defineProperty(window, "sessionStorage", { value: scoped(window.sessionStorage, "jt-demo/"), configurable: true }); } catch (e) {}
+    })();
+  </script>
+  <script type="importmap">
+    { "imports": { "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm": "./demo/mock-supabase.js" } }
+  </script>
+</head>
+<body>
+  <div id="app"><div class="boot">Loading the demo…</div></div>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <div class="demo-badge" role="note">
+    <span><b>Demo</b> <span class="demo-who">· Camille Bernard, supply chain · sample data</span></span>
+    <a href="./">My tracker</a>
+  </div>
+  <script type="module">
+    // Hand the tracker Camille's sectors and letter types, then start it on the sample data.
+    import { PROFILE } from "./demo/data.js";
+    globalThis.JT_PROFILE = PROFILE;
+    await import("./app.js");
+  </script>
+</body>
+</html>

@@ -28,6 +28,7 @@ GitHub Pages (docs/)  ──supabase-js──▶  Supabase Postgres (RLS: owner 
 - `supabase/functions/scrape/` — the scraper. `adapters.ts` holds one small reader per applicant-tracking system.
 - `supabase/functions/brand/` — finds each company's website and logo, so rows can be spotted by their logo. The website comes from the row's own links (when they aren't a job board), the careers page of a company you follow, or an exact-name match in Clearbit's public company directory; the logo is the site's icon from Google's favicon service. Companies without one show coloured initials. If a logo is wrong, type the right website in the row's **Company website** field; that choice is kept for good.
 - `supabase/functions/extract/` — turns one job link into a log row. It reads the job board's own API when it knows it (Workday, SmartRecruiters, Greenhouse, Lever, Ashby, Recruitee, Oracle, LinkedIn's public job view), otherwise the schema.org `JobPosting` data most careers pages publish for Google Jobs, otherwise the page title. Sites that only show ads to signed-in users (JobTeaser, for example) can't be read; the link is kept and you fill the row by hand.
+- `docs/demo.html` — the tracker as someone else would see it: Camille Bernard, a made-up supply-chain graduate in Lyon, with her own sectors, keywords, companies, applications and letters (`docs/demo/data.js`). It runs the real `app.js` against an in-memory stand-in for Supabase (`docs/demo/mock-supabase.js`), so nothing touches the database and a reload starts it afresh.
 
 ### Dates
 

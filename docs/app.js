@@ -1502,7 +1502,9 @@ function checkCell(c) {
   const why = c.active && ["error", "unsupported"].includes(c.last_status) && c.last_error ? `<span class="step-note err">${esc(plainError(c.last_error))}</span>` : "";
   return `${companyHealth(c)}${when}${why}`;
 }
-const CATEGORIES = ["Oil & gas major", "Utility & grid", "Trading house", "Engineering & equipment", "Bank", "Infrastructure & pension fund",
+// A page can hand in another person's sectors and letter types (the demo page does); the tracker itself uses its own.
+const PROFILE = globalThis.JT_PROFILE ?? {};
+const CATEGORIES = PROFILE.categories ?? ["Oil & gas major", "Utility & grid", "Trading house", "Engineering & equipment", "Bank", "Infrastructure & pension fund",
   "Development bank", "Agency & regulator", "Market data & research", "Energy consulting", "Consulting"];
 function companiesView() {
   const d = S.detect, cos = S.companies, auto = (c) => c.ats !== "unknown";
@@ -1799,7 +1801,7 @@ function exportCsv() {
 // ───────────────────────────── letters ─────────────────────────────
 // A private locker for cover letters: upload Word, PDF or any file, open or download it from any device.
 // Files live in the private "letters" storage bucket; each row here names one and gives it a type.
-const LETTER_TYPES = ["Energy consulting", "Energy major", "Project finance / banks", "Trading / markets", "Project development", "Other"];
+const LETTER_TYPES = PROFILE.letterTypes ?? ["Energy consulting", "Energy major", "Project finance / banks", "Trading / markets", "Project development", "Other"];
 const fmtSize = (n) => (n == null ? "" : n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`);
 const fileExt = (name = "") => (name.match(/\.([a-z0-9]{1,5})$/i)?.[1] ?? "").toUpperCase();
 // A small page with a coloured band naming the file type (Word blue, PDF red, others grey).
@@ -2518,7 +2520,7 @@ async function lpSaveCopy() {
 // From an application row: pick a base letter (and the CV you'll send), open a copy with the company and today's
 // date already swapped in, then save it to Letters and note on the row what was sent.
 const isCv = (l) => /(^|[^a-z])cv([^a-z]|$)|resume|résumé/i.test(`${l.name} ${l.file_name}`);
-const SECTOR_LETTER = { "Energy consulting": "Energy consulting", Consulting: "Energy consulting", "Oil & gas major": "Energy major", "Utility & grid": "Energy major",
+const SECTOR_LETTER = PROFILE.sectorLetter ?? { "Energy consulting": "Energy consulting", Consulting: "Energy consulting", "Oil & gas major": "Energy major", "Utility & grid": "Energy major",
   "Engineering & equipment": "Energy major", "Trading house": "Trading / markets", "Market data & research": "Trading / markets", Bank: "Project finance / banks",
   "Infrastructure & pension fund": "Project finance / banks", "Development bank": "Project finance / banks", "Agency & regulator": "Energy major" };
 function prefGet(k) { try { return JSON.parse(localStorage.getItem("jt.prep") || "{}")[k]; } catch { return undefined; } }
