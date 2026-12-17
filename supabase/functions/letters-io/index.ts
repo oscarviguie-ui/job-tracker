@@ -2,6 +2,7 @@
 // POST {get: "<file_path>"} -> {b64}
 // POST {build: {base: "<file_path of a .docx>", xml_z: "<raw-deflate base64 of a new word/document.xml>", name, file_name}}
 //   -> a copy of the base letter with that document.xml, saved as a new letter; returns the letters row.
+//   Add replace_id: <letters.id> to overwrite that letter's file in place instead (same row, same path).
 // POST {put: {name, file_name, mime, b64}} -> the new letters row.
 // Deployed with verify_jwt = false; every call must carry the cron secret (checked against Vault).
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
@@ -21,6 +22,16 @@ async function save(bytes: Uint8Array, name: string, fileName: string, mime: str
   return json(data);
 }
 
+async function replace(id: number, bytes: Uint8Array) {
+  const { data: row, error } = await db.from("letters").select("id, file_path").eq("id", id).single();
+  if (error || !row) return json({ error: error?.message || "letter not found" }, 404);
+  const up = await db.storage.from("letters").upload(row.file_path, bytes, { contentType: DOCX, upsert: true });
+  if (up.error) return json({ error: up.error.message }, 400);
+  const res = await db.from("letters").update({ file_size: bytes.length, updated_at: new Date().toISOString() }).eq("id", id).select().single();
+  if (res.error) return json({ error: res.error.message }, 400);
+  return json(res.data);
+}
+
 Deno.serve(async (req) => {
   const secret = req.headers.get("x-cron-secret");
   if (!secret) return json({ error: "forbidden" }, 403);
@@ -38,6 +49,7 @@ Deno.serve(async (req) => {
     const files = unzipSync(new Uint8Array(await data.arrayBuffer()));
     if (!files["word/document.xml"]) return json({ error: "base is not a Word file" }, 400);
     files["word/document.xml"] = inflateSync(decodeBase64(body.build.xml_z));
+    if (body.build.replace_id) return replace(Number(body.build.replace_id), zipSync(files, { level: 6 }));
     return save(zipSync(files, { level: 6 }), body.build.name, body.build.file_name, DOCX);
   }
   if (body.put?.b64 && body.put?.file_name) return save(decodeBase64(body.put.b64), body.put.name, body.put.file_name, body.put.mime || "application/octet-stream");
