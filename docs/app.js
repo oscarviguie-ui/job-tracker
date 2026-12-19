@@ -776,7 +776,7 @@ const COLS = [
   { key: "url", label: "Link", kind: "link", w: 66 },
   { key: "status", label: "Status", kind: "status", w: 128 },
   { key: "applied_on", label: "Applied", kind: "date", w: 76, title: "Application Date" },
-  { key: "response_on", label: "Reply", kind: "reply", w: 104, title: "Response Date · Response Time (days)" },
+  { key: "response_on", label: "Reply", kind: "reply", w: 122, title: "Response Date · Response Time (days)" },
 ];
 const CONTRACT_SUGGESTIONS = ["Stage", "CDI", "CDD", "VIE", "Alternance", "Graduate Program"];
 const mobileQuery = matchMedia("(max-width: 760px)");
@@ -786,6 +786,17 @@ const rowTone = (a) => statusOf(a).tone;
 const responseDays = (a) => (a.applied_on && a.response_on ? daysBetween(a.applied_on, a.response_on) : null);
 // Days since applying with no reply yet; only meaningful in the season you're working on.
 const waitingDays = (a) => (a.status === "applied" && a.applied_on && (a.season ?? 2) === currentSeason() ? daysBetween(a.applied_on) : null);
+// Two weeks with no reply (counted from the application, or from the last follow-up): time for a relance.
+// The evening scheduled task checks the mail of these rows and writes what it found to mail_check.
+const nudgeAfter = () => Number(S.settings?.follow_up_days) || 14;  // Settings → "Follow up after"
+const followUpFrom = (a) => (a.follow_up_on && a.follow_up_on > a.applied_on ? a.follow_up_on : a.applied_on);
+function nudgeDays(a) {
+  if (!["applied", "no_response"].includes(a.status) || a.responded || !a.applied_on || (a.season ?? 2) !== currentSeason()) return null;
+  const d = daysBetween(followUpFrom(a));
+  return d >= nudgeAfter() ? d : null;
+}
+// Mail the check found that is more than the automatic receipt.
+const mailReplies = (a) => (a.mail_check?.replies ?? []).filter((r) => r.kind && r.kind !== "acknowledgement");
 function shortDate(d) {
   if (!d) return "";
   const dt = new Date(d.slice(0, 10) + "T12:00:00");
@@ -830,7 +841,7 @@ const rowNumber = (a) => seasonRows(a.season ?? 2).indexOf(a) + 1;
 // sheetRows(key) leaves out that column's own filter and the ordering: it's what the column's menu offers.
 function sheetRows(skip) {
   const q = fold(S.appsQuery.trim());
-  let list = seasonRows().filter((a) => passesFilters(a, skip)
+  let list = seasonRows().filter((a) => passesFilters(a, skip) && (!S.onlyNudge || nudgeDays(a) !== null)
     && (!q || [a.company, a.role, a.location, a.description, a.contract, a.notes].some((v) => fold(v).includes(q))));
   if (skip !== undefined) return list;
   const { key, dir } = S.sort;
@@ -1053,7 +1064,11 @@ function replyHtml(a) {
     const d = responseDays(a);
     return `${dateBtn(a, "response_on")}${d !== null ? `<span class="days" title="Response time">${d} d</span>` : ""}`;
   }
-  const w = waitingDays(a);
+  const w = waitingDays(a), n = nudgeDays(a);
+  if (n !== null) {
+    const mail = mailReplies(a).length;
+    return `<button type="button" class="nudge${mail ? " has-mail" : ""}" data-open="${a.id}" title="${mail ? "The mail check found a possible reply: open the row to see it" : `${n} days with no reply: worth a follow-up. Open the row for contacts and what your mail shows`}">${mail ? "Reply?" : "Follow up"}<span>${w ?? n} d</span></button>`;
+  }
   return w !== null ? `<span class="waiting" title="Days since you applied, no reply yet">${w} d waiting</span>` : "";
 }
 
@@ -1094,6 +1109,7 @@ function cardHtml(a, n) {
     a.location && esc(a.location)].filter(Boolean).join(" · ");
   const d = responseDays(a), w = waitingDays(a);
   const when = a.responded ? `${a.response_on ? `reply ${esc(shortDate(a.response_on))}` : "replied"}${d !== null ? ` · ${d} d` : ""}`
+    : nudgeDays(a) !== null ? `<span class="nudge-txt${mailReplies(a).length ? " has-mail" : ""}">${mailReplies(a).length ? "reply in mail?" : "follow up"} · ${w ?? nudgeDays(a)} d</span>`
     : a.applied ? `applied ${a.applied_on ? esc(shortDate(a.applied_on)) : ""}${w !== null ? ` · ${w} d waiting` : ""}`
     : a.date_posted ? `posted ${esc(postedAgo(a.date_posted))}` : "";
   return `<article class="card tone-${rowTone(a)}" data-row="${a.id}">
@@ -1135,11 +1151,13 @@ const onlyStatus = (label) => S.colFilters.status?.in?.length === 1 && S.colFilt
 function statusBar() {
   const A = seasonRows();
   if (!A.length) return "";
+  const nudgeN = A.filter((a) => nudgeDays(a) !== null).length;
   const groups = STATUSES.filter((x) => !x.legacy).map((x) => ({ ...x, n: A.filter((a) => a.status === x.id || (x.id === "applied" && a.status === "no_response") || (x.id === "skipped" && a.status === "withdrawn")).length })).filter((g) => g.n);
   return `<div class="mix" role="group" aria-label="Filter by status">
     <div class="mix-bar">${groups.map((g) => `<span class="tone-${g.tone}" style="flex:${g.n}"></span>`).join("")}</div>
     <div class="mix-legend">${groups.map((g) => `<button data-filter="${g.id}" class="tone-${g.tone}" aria-pressed="${onlyStatus(g.label)}"><i></i>${g.label}<b>${g.n}</b></button>`).join("")}
-      ${S.colFilters.status ? `<button data-filter="" class="clear">Show all</button>` : ""}</div>
+      ${nudgeN ? `<button data-act="only-nudge" class="nudge-filter" aria-pressed="${!!S.onlyNudge}" title="Applications with no reply for ${nudgeAfter()} days or more"><i></i>Follow up<b>${nudgeN}</b></button>` : ""}
+      ${S.colFilters.status || S.onlyNudge ? `<button data-filter="" class="clear">Show all</button>` : ""}</div>
   </div>`;
 }
 function appsView() {
@@ -1721,7 +1739,7 @@ function settingsView() {
           <label class="field"><span>Earliest start</span><input type="month" name="available_from" value="${esc((s.available_from ?? "").slice(0, 7))}"></label>
           <label class="field"><span>Latest start</span><input type="month" name="available_until" value="${esc((s.available_until ?? "").slice(0, 7))}"></label>
         </div></div></div>
-      <div class="set-row"><div class="set-label"><b>Follow up after</b><p>Flag applications with no reply after this many days.</p></div><div class="set-field"><input type="number" name="follow_up_days" min="1" max="120" value="${s.follow_up_days}" style="max-width:120px" aria-label="Days before a follow-up"></div></div>
+      <div class="set-row"><div class="set-label"><b>Follow up after</b><p>Flag applications with no reply after this many days (counted again from each follow-up). The evening mail check then looks for a contact address and any reply you missed.</p></div><div class="set-field"><input type="number" name="follow_up_days" min="1" max="120" value="${s.follow_up_days}" style="max-width:120px" aria-label="Days before a follow-up"></div></div>
       </section>
       ${spotlightSettings()}
       <div class="set-save"><button class="btn primary" type="submit">Save</button><span class="faint small">Saving re-checks every stored posting against these filters.</span></div>
@@ -2584,6 +2602,7 @@ function drawerHtml() {
       ${a.url ? `<a class="btn sm" href="${safeUrl(a.url)}" target="_blank" rel="noopener">Open posting</a>` : ""}
       <button class="btn sm ghost" data-act="close" aria-label="Close">Close</button></div>
     <form class="drawer-body" id="app-form">
+      ${d.id ? followUpHtml(a) : ""}
       ${d.id ? prepareHtml(a) : ""}
       <div class="fields">
         ${f("company", "Company")}
@@ -2615,6 +2634,48 @@ function drawerHtml() {
       <button class="btn primary" data-act="save-app">Save changes</button>
     </div>
   </aside>`;
+}
+// Drawer: where the relance stands, with what the evening mail check found.
+const REPLY_KIND = { acknowledgement: "Receipt", reply: "Reply", rejection: "Rejection", interview: "Interview", request: "Request" };
+function followUpHtml(a) {
+  const n = nudgeDays(a), mc = a.mail_check;
+  if (n === null && !mc) return "";
+  const known = new Set((mc?.contacts ?? []).map((c) => String(c.email).toLowerCase()));
+  const inAd = [...new Set((a.description ?? "").match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g) ?? [])].filter((e) => !known.has(e.toLowerCase()));
+  const contacts = [...(mc?.contacts ?? []), ...inAd.map((email) => ({ email, where: "in the ad" }))];
+  const have = String(a.contact ?? "").toLowerCase();
+  const subject = encodeURIComponent(`Follow-up on my application: ${a.role || a.company}`);
+  const replies = mc?.replies ?? [], real = mailReplies(a);
+  const since = a.follow_up_on && a.follow_up_on > a.applied_on ? `your last follow-up (${shortDate(a.follow_up_on)})` : `you applied (${shortDate(a.applied_on)})`;
+  return `<section class="followup${real.length ? " has-mail" : ""}">
+    <h2>Follow-up</h2>
+    <p>${n !== null ? `<b>${n} days</b> since ${since} with no reply logged. ${real.length ? "Your mail has something that looks like an answer: check it and update the status." : "Worth a follow-up."}` : `Not due yet: the reminder comes back ${nudgeAfter()} days after the last follow-up.`}</p>
+    ${replies.length ? `<ul class="fu-list">${replies.map((r) => `<li><span class="fu-kind k-${esc(r.kind)}">${esc(REPLY_KIND[r.kind] ?? r.kind)}</span>
+      ${r.url ? `<a href="${safeUrl(r.url)}" target="_blank" rel="noopener">${esc(r.subject || "Open in Gmail")}</a>` : esc(r.subject ?? "")}
+      <span class="faint">${esc(r.from ?? "")}${r.date ? ` · ${esc(shortDate(r.date))}` : ""}</span>${r.note ? `<div class="faint small">${esc(r.note)}</div>` : ""}</li>`).join("")}</ul>` : ""}
+    ${contacts.length ? `<ul class="fu-list">${contacts.map((c) => `<li><a href="mailto:${esc(c.email)}?subject=${subject}">${esc(c.email)}</a>${c.name ? ` <span>${esc(c.name)}</span>` : ""} <span class="faint">${esc(c.where ?? "")}</span>
+      ${have.includes(String(c.email).toLowerCase()) ? "" : `<button type="button" class="linklike" data-act="use-contact" data-email="${esc(c.email)}">Add to contacts</button>`}</li>`).join("")}</ul>`
+      : mc ? `<p class="faint small">No contact address found in your mail${a.description ? " or in the ad" : ""}.</p>` : ""}
+    <p class="faint small">${mc ? `Mail checked ${esc(fmtDate(mc.checked_at))}.${mc.summary ? ` ${esc(mc.summary)}` : ""}` : "Not checked yet: the evening mail check looks for a contact address and any reply you may have missed."}</p>
+    ${n !== null ? `<button type="button" class="btn sm" data-act="followed-up">I followed up today</button>` : ""}
+  </section>`;
+}
+async function markFollowedUp() {
+  const id = S.drawer.id;
+  const { data, error } = await sb.from("applications").update({ follow_up_on: today() }).eq("id", id).select().single();
+  if (error) return fail(error, "Couldn't save");
+  S.apps = S.apps.map((a) => (a.id === id ? data : a));
+  const { data: ev } = await sb.from("application_events").insert({ application_id: id, kind: "note", note: "Followed up" }).select().single();
+  if (ev) drawerEvents.unshift(ev);
+  toast(`Noted. The reminder comes back in ${nudgeAfter()} days if there's still no reply.`);
+  render();
+}
+function useContact(email) {
+  const input = $('#app-form [name="contact"]');
+  if (!input || !email) return;
+  input.value = input.value.trim() ? `${input.value.trim()}, ${email}` : email;
+  input.focus();
+  toast("Added. Save changes to keep it.");
 }
 function timelineHtml() {
   if (!drawerEvents.length) return `<li><time></time><span class="faint">Loading…</span></li>`;
@@ -2887,6 +2948,7 @@ document.addEventListener("click", async (e) => {
   if (el.dataset.fclear) { setFilter(el.dataset.fclear, null); return render(); }
   if (el.dataset.filter !== undefined) {
     const label = el.dataset.filter ? STATUS[el.dataset.filter].label : null;
+    S.onlyNudge = false;
     setFilter("status", label && !onlyStatus(label) ? { in: [label] } : null);
     return render();
   }
@@ -2938,7 +3000,10 @@ document.addEventListener("click", async (e) => {
     case "delete-company": return deleteCompany();
     case "save-detected": return saveDetected();
     case "clear-sort": S.sort = { key: null, dir: 1 }; return render();
-    case "clear-filters": clearFilters(); S.appsQuery = ""; return render();
+    case "clear-filters": clearFilters(); S.appsQuery = ""; S.onlyNudge = false; return render();
+    case "only-nudge": S.onlyNudge = !S.onlyNudge; return render();
+    case "followed-up": return markFollowedUp();
+    case "use-contact": return useContact(el.dataset.email);
     case "toggle-add": S.coAdd = !(S.coAdd || S.detect); S.detect = null; return render();
     case "prepare-open": return prepareOpen();
     case "spot-why": { S.spotWhy ??= new Set(); const k = Number(el.dataset.id); S.spotWhy.has(k) ? S.spotWhy.delete(k) : S.spotWhy.add(k); return render(); }

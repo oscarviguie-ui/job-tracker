@@ -123,6 +123,8 @@ const A = [
   [5, "Freight Operations Intern", "Stage", "Antwerp, Belgium", "applied", 6, 1, null, null],
   [13, "Junior Consultant – Operations", "CDI", "Geneva, Switzerland", "missed", 30, 2, null, "The ad closed before I applied."],
   [15, "Stage Mobilité et Logistique Urbaine", "Stage", "Lyon, France", "saved", 0, 3, "Ask a question to the recruiter", null],
+  [3, "Demand Planning Analyst", "CDI", "Amsterdam, Netherlands", "applied", 19, 1, null, null],
+  [6, "Stage Supply Chain Durable", "Stage", "Lyon, France", "applied", 16, 2, null, null],
 ];
 const DESCRIPTIONS = [
   "Analyse des flux transport entre plateformes, tableaux de bord hebdomadaires, 6 mois.",
@@ -147,12 +149,25 @@ export const applications = A.map(([company_id, role, contract, location, status
     id: 501 + i, company: c.name, company_id, posting_id: null, role, contract, location,
     url: `${c.careers_url}/${2001 + i}`, status, priority, date_posted: daysAgo(ago + 5),
     applied_on: applied ? daysAgo(ago) : null, response_on: responded(status) ? daysAgo(Math.max(0, ago - 7)) : null,
-    follow_up_on: status === "applied" ? daysAgo(ago - settings.follow_up_days) : null, next_step, contact: null,
+    follow_up_on: null, next_step, contact: null,
     documents: applied ? "CV + cover letter" : null, notes, created_at: at(ago + 1), updated_at: at(Math.max(0, ago - 7)),
     description: DESCRIPTIONS[i] ?? null, applied, responded: responded(status), positive: positive(status), season: 1,
     starts: contract === "Stage" ? monthText(3) : null,
   };
 });
+
+// What the evening mail check would have written for the two rows waiting over two weeks.
+const fu = (role) => applications.find((a) => a.role === role);
+if (fu("Demand Planning Analyst")) fu("Demand Planning Analyst").mail_check = {
+  checked_at: at(0, 18), summary: "Only the automatic receipt; no reply from a person yet.",
+  replies: [{ date: daysAgo(19), from: "no-reply@careers.example", subject: "We received your application", kind: "acknowledgement" }],
+  contacts: [{ email: "lea.martin@careers.example", name: "Léa Martin, Talent Acquisition", where: "signed the receipt" }],
+};
+if (fu("Stage Supply Chain Durable")) fu("Stage Supply Chain Durable").mail_check = {
+  checked_at: at(0, 18), summary: "A recruiter wrote 3 days ago asking for your availability.",
+  replies: [{ date: daysAgo(3), from: "recrutement@company.example", subject: "Votre candidature – disponibilités", kind: "request", note: "Asks for your availability for a call next week." }],
+  contacts: [{ email: "recrutement@company.example", where: "replied to you" }],
+};
 
 export const events = applications.flatMap((a) => {
   const ev = [{ application_id: a.id, at: a.created_at, kind: "status", from_status: null, to_status: "saved", note: null }];
