@@ -1522,7 +1522,7 @@ function checkCell(c) {
 }
 // A page can hand in another person's sectors and letter types (the demo page does); the tracker itself uses its own.
 const PROFILE = globalThis.JT_PROFILE ?? {};
-const CATEGORIES = PROFILE.categories ?? ["Oil & gas major", "Utility & grid", "Trading house", "Engineering & equipment", "Bank", "Infrastructure & pension fund",
+const CATEGORIES = PROFILE.categories ?? ["Oil & gas major", "Utility & grid", "Trading house", "Engineering & equipment", "Engineering & technical advisory", "Bank", "Infrastructure & pension fund",
   "Development bank", "Agency & regulator", "Market data & research", "Energy consulting", "Consulting"];
 function companiesView() {
   const d = S.detect, cos = S.companies, auto = (c) => c.ats !== "unknown";
@@ -2539,7 +2539,7 @@ async function lpSaveCopy() {
 // date already swapped in, then save it to Letters and note on the row what was sent.
 const isCv = (l) => /(^|[^a-z])cv([^a-z]|$)|resume|résumé/i.test(`${l.name} ${l.file_name}`);
 const SECTOR_LETTER = PROFILE.sectorLetter ?? { "Energy consulting": "Energy consulting", Consulting: "Energy consulting", "Oil & gas major": "Energy major", "Utility & grid": "Energy major",
-  "Engineering & equipment": "Energy major", "Trading house": "Trading / markets", "Market data & research": "Trading / markets", Bank: "Project finance / banks",
+  "Engineering & equipment": "Energy major", "Engineering & technical advisory": "Project development", "Trading house": "Trading / markets", "Market data & research": "Trading / markets", Bank: "Project finance / banks",
   "Infrastructure & pension fund": "Project finance / banks", "Development bank": "Project finance / banks", "Agency & regulator": "Energy major" };
 function prefGet(k) { try { return JSON.parse(localStorage.getItem("jt.prep") || "{}")[k]; } catch { return undefined; } }
 function prefSet(k, v) { try { const o = JSON.parse(localStorage.getItem("jt.prep") || "{}"); o[k] = v; localStorage.setItem("jt.prep", JSON.stringify(o)); } catch {} }
