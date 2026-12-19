@@ -445,6 +445,7 @@ function postingRow(p, i) {
 
 // ── inbox filters: one multi-select menu per dimension, with counts from the database ──
 const IDIMS = [
+  { key: "fields", label: "Field" },
   { key: "places", label: "Where", search: true },
   { key: "starts", label: "Starts" },
   { key: "posted", label: "Posted" },
@@ -452,6 +453,9 @@ const IDIMS = [
   { key: "categories", label: "Sector" },
   { key: "companies", label: "Company", search: true },
 ];
+// Kind of work, read from the title in the database (public.role_field).
+const FIELDS = [["engineering", "Engineering"], ["projects", "Project development"], ["markets", "Markets & trading"], ["finance", "Finance & investment"],
+  ["consulting", "Consulting & strategy"], ["data", "Data & digital"], ["other", "Other"]];
 const POSTED = [["today", "Today"], ["yesterday", "Yesterday"], ["week", "2–6 days ago"], ["lastweek", "1–2 weeks ago"], ["month", "2–4 weeks ago"], ["older", "Over a month ago"]];
 const PLACE_LAST = ["Several places", "Remote", "Other", ""];
 const placeLabel = (c) => (c === "" ? "Not stated" : c === "Other" ? "Elsewhere" : c);
@@ -463,6 +467,7 @@ function inboxOptions(key) {
   const f = S.inboxFacets ?? {}, ticked = S.inboxF[key] ?? [];
   let opts = [];
   if (key === "kinds") opts = KINDS.map(([v, label]) => ({ v, label, n: f.kinds?.[v] ?? 0 }));
+  if (key === "fields") opts = FIELDS.map(([v, label]) => ({ v, label, n: f.fields?.[v] ?? 0 }));
   if (key === "posted") opts = POSTED.map(([v, label]) => ({ v, label, n: f.posted?.[v] ?? 0 }));
   if (key === "starts") {
     const months = Object.keys(f.starts ?? {}).concat(ticked).filter((k) => /^\d{4}-\d{2}$/.test(k));
@@ -1522,7 +1527,7 @@ function checkCell(c) {
 }
 // A page can hand in another person's sectors and letter types (the demo page does); the tracker itself uses its own.
 const PROFILE = globalThis.JT_PROFILE ?? {};
-const CATEGORIES = PROFILE.categories ?? ["Oil & gas major", "Utility & grid", "Trading house", "Engineering & equipment", "Engineering & technical advisory", "Bank", "Infrastructure & pension fund",
+const CATEGORIES = PROFILE.categories ?? ["Oil & gas major", "Utility & grid", "Trading house", "Engineering & equipment", "Engineering & technical advisory", "Industry & aerospace", "Bank", "Infrastructure & pension fund",
   "Development bank", "Agency & regulator", "Market data & research", "Energy consulting", "Consulting"];
 function companiesView() {
   const d = S.detect, cos = S.companies, auto = (c) => c.ats !== "unknown";
@@ -2539,7 +2544,7 @@ async function lpSaveCopy() {
 // date already swapped in, then save it to Letters and note on the row what was sent.
 const isCv = (l) => /(^|[^a-z])cv([^a-z]|$)|resume|résumé/i.test(`${l.name} ${l.file_name}`);
 const SECTOR_LETTER = PROFILE.sectorLetter ?? { "Energy consulting": "Energy consulting", Consulting: "Energy consulting", "Oil & gas major": "Energy major", "Utility & grid": "Energy major",
-  "Engineering & equipment": "Energy major", "Engineering & technical advisory": "Project development", "Trading house": "Trading / markets", "Market data & research": "Trading / markets", Bank: "Project finance / banks",
+  "Engineering & equipment": "Energy major", "Engineering & technical advisory": "Project development", "Industry & aerospace": "Project development", "Trading house": "Trading / markets", "Market data & research": "Trading / markets", Bank: "Project finance / banks",
   "Infrastructure & pension fund": "Project finance / banks", "Development bank": "Project finance / banks", "Agency & regulator": "Energy major" };
 function prefGet(k) { try { return JSON.parse(localStorage.getItem("jt.prep") || "{}")[k]; } catch { return undefined; } }
 function prefSet(k, v) { try { const o = JSON.parse(localStorage.getItem("jt.prep") || "{}"); o[k] = v; localStorage.setItem("jt.prep", JSON.stringify(o)); } catch {} }

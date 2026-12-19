@@ -102,6 +102,17 @@ class Query {
   }
 }
 
+// public.role_field: kind of work from the title, first match wins.
+const FIELD_RX = [
+  ["data", /\b(data|bi|business intelligence|digital|numerique|software|logiciel|developpeur|developer|devops|cloud|cyber|informatique|machine learning|ia|ai|it)\b/],
+  ["markets", /\b(trad|trading|trader|markets?|marches?|commodit|matieres premieres|origination|originator|structur|pricing|quant|risk|risque|middle office)/],
+  ["finance", /\b(financ|invest|m&a|private equity|banking|banque|credit|valuation|fund|fonds|asset manag|gestion d.actifs|controle de gestion|controller|accounting|comptab|audit|tax|fiscal|treasury|tresorerie|actuar|wealth|capital)/],
+  ["engineering", /\b(ingenieur|engineer|eit|technicien|technician|charge d.affaires|chargee d.affaires|projeteur|bureau d.etudes|methodes|maintenance|commissioning|mise en service|exploitation|surete|reliability|fiabilite|instrumentation|electricite|mecanique|mechanical|electrical|civil|structural|process|procedes|hvac|cvc)/],
+  ["consulting", /\b(consult|conseil|advisory|strateg)/],
+  ["projects", /\b(project|projet|developpement|development|business developer|chef de projet)/],
+];
+const roleField = (t) => (FIELD_RX.find(([, rx]) => rx.test(t)) ?? ["other"])[0];
+
 // public.inbox: the same filters, counts per value and order as the database function.
 function inbox(p = {}) {
   const today = D.daysAgo(0);
@@ -121,6 +132,7 @@ function inbox(p = {}) {
     return {
       ...clone(po), company: po.employer ?? c.name, via: po.employer ? c.name : null, category: c.category ?? "",
       skey: po.starts === "ASAP" ? "asap" : po.starts_on ? po.starts_on.slice(0, 7) : "none",
+      field: roleField(norm(po.title)),
       pkey: a <= 0 ? "today" : a === 1 ? "yesterday" : a <= 6 ? "week" : a <= 13 ? "lastweek" : a <= 30 ? "month" : "older",
     };
   }).filter(Boolean);
@@ -132,6 +144,7 @@ function inbox(p = {}) {
     places: (r) => !p.places?.length || p.places.includes(r.country ?? "") || p.places.includes(`${r.country ?? ""}|${r.region ?? ""}`),
     starts: (r) => has(p.starts, r.skey),
     posted: (r) => has(p.posted, r.pkey),
+    fields: (r) => has(p.fields, r.field),
   };
   const passAll = (r, except) => Object.entries(tests).every(([k, t]) => k === except || t(r));
   const count = (except, key) => base.filter((r) => passAll(r, except)).reduce((m, r) => { const k = key(r); m[k] = (m[k] ?? 0) + 1; return m; }, {});
@@ -148,6 +161,7 @@ function inbox(p = {}) {
       places: Object.entries(placeCounts).map(([k, n]) => { const [c, r] = k.split("\u0000"); return [c, r || null, n]; }),
       starts: count("starts", (r) => r.skey),
       posted: count("posted", (r) => r.pkey),
+      fields: count("fields", (r) => r.field),
     },
   };
 }
