@@ -2,7 +2,7 @@
 -- "Software Engineer" is data & digital).
 create or replace function public.role_field(p_title text) returns text language sql immutable set search_path = '' as $$
   select case
-    when t ~ '\m(data|bi|business intelligence|digital|numerique|software|logiciel|developpeur|developer|devops|cloud|cyber|informatique|machine learning|ia|ai|it)\M' then 'data'
+    when t ~ '\m(data|donnees|bi|business intelligence|digital|numerique|software|logiciel|developpeur|developer|devops|cloud|cyber|informatique|machine learning|ia|ai|it)\M' then 'data'
     when t ~ '\m(trad|trading|trader|markets?|marches?|commodit|matieres premieres|origination|originator|structur|pricing|quant|quantitative|risk|risque|market operator|middle office|deals desk)' then 'markets'
     when t ~ '\m(financ|invest|m&a|private equity|banking|banque|credit|valuation|fund|fonds|asset manag|gestion d.actifs|controle de gestion|controller|accounting|comptab|audit|tax|fiscal|treasury|tresorerie|actuar|wealth|capital)' then 'finance'
     when t ~ '\m(ingenieur|ingenieure|engineer|engineering|eit|technicien|technician|charge d.affaires|chargee d.affaires|projeteur|bureau d.etudes|methodes|maintenance|commissioning|mise en service|exploitation|surete|reliability|fiabilite|instrumentation|electricite|mecanique|mechanical|electrical|civil|structural|process|procedes|hvac|cvc)' then 'engineering'
