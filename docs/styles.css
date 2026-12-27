@@ -1363,3 +1363,17 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
 .ins-table table { border-collapse: collapse; margin-top: 6px; font-variant-numeric: tabular-nums; }
 .ins-table th, .ins-table td { text-align: left; padding: 3px 14px 3px 0; border-bottom: 1px solid var(--line); }
 .ins-table th { color: var(--muted); font-weight: 500; }
+.ins-chart .link { fill: none; stroke: var(--faint); stroke-width: 1; opacity: .45; }
+.ins-chart .tick { stroke: var(--faint); stroke-width: 1; }
+.ins-chart .side { fill: var(--muted); font-size: 11px; font-weight: 600; }
+.ins-two { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; margin-top: 4px; }
+@media (max-width: 820px) { .ins-two { grid-template-columns: 1fr; gap: 10px; } }
+.ins-two figure { margin: 0; min-width: 0; }
+.ins-two figcaption { font-size: 13px; font-weight: 600; margin: 4px 0 0; }
+.ins-two figcaption .faint { font-weight: 400; }
+.ins-key-title { font-size: 12px; color: var(--muted); }
+.ins-head:has(.ins-key-title) { justify-content: flex-start; }
+.ins-chart .cell { fill: var(--dot, var(--s-applied)); }
+.ins-chart .cell.asap { fill: var(--surface); stroke: var(--dot, var(--s-applied)); stroke-width: 2; }
+.ins-chart .hit:hover .cell { filter: brightness(1.1); }
+.ins-chart .ax.cur { fill: var(--ink); font-weight: 600; }
