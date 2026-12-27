@@ -62,7 +62,9 @@ begin
   for r in select q from public.geo_cache where status = 'pending' and tries < 4 order by updated_at limit 1 loop
     update public.geo_cache set status = 'sent', tries = tries + 1, updated_at = now(),
       req = net.http_get(url := 'https://nominatim.openstreetmap.org/search',
-        params := jsonb_build_object('q', public.geo_query(r.q), 'format', 'jsonv2', 'limit', '1', 'accept-language', 'en'),
+        -- Ambiguous names ("Montreuil", "Neuilly") prefer the Paris region; the viewbox is a preference, not a limit.
+        params := jsonb_build_object('q', public.geo_query(r.q), 'format', 'jsonv2', 'limit', '1', 'accept-language', 'en',
+                                     'viewbox', '1.45,49.25,3.55,48.12', 'bounded', '0'),
         headers := jsonb_build_object('User-Agent', 'job-tracker/1.0 (+https://github.com/oscarviguie-ui/job-tracker)'),
         timeout_milliseconds := 20000)
     where q = r.q;
