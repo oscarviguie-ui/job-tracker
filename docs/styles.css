@@ -1327,6 +1327,7 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
 .ins-chart { width: 100%; height: auto; display: block; overflow: visible; }
 .ins-chart .gl { stroke: var(--line); stroke-width: 1; opacity: .7; }
 .ins-chart .base { stroke: var(--faint); stroke-width: 1; }
+.ins-chart .now { stroke: var(--faint); stroke-width: 1; stroke-dasharray: 2 3; }
 .ins-chart .ax { fill: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums; }
 .ins-chart .lbl { fill: var(--muted); font-size: 11px; }
 .ins-chart .bar { fill: var(--s-applied); }

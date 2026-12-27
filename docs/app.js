@@ -1268,7 +1268,7 @@ function insightsHtml() {
   ];
 
   // Geometry shared by both charts: one column per week, drawn at the panel's real width.
-  const W = Math.round(Math.max(300, Math.min(1400, (document.querySelector(".log-tools")?.clientWidth || 800) - 38))), L = 44, R = 12, n = weeks.length, colW = (W - L - R) / n;
+  const W = Math.round(Math.max(300, Math.min(1400, (document.querySelector(".log-tools")?.clientWidth || 800) - 38))), L = 52, R = 12, n = weeks.length, colW = (W - L - R) / n;
   const cx = (i) => L + colW * (i + 0.5);
   const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor((W - L - R) / 60))));
   const xAxis = (y) => weeks.map((x, i) => ((n - 1 - i) % every === 0 ? `<text class="ax" x="${cx(i)}" y="${y}" text-anchor="middle">${shortDate(x.w)}</text>` : "")).join("");
@@ -1299,14 +1299,19 @@ function insightsHtml() {
   const st = S.settings ?? {};
   let chart2 = "";
   if (dated.length) {
-    const days = dated.map((s) => s.day).concat(st.available_from ? [st.available_from] : [], st.available_until ? [st.available_until] : []);
+    // The start axis runs from your first application (or the earliest start) to at least a year ahead of today,
+    // so later starts are never squeezed against the top and the horizon reads as a calendar.
+    const monthAdd = (d, k) => { const t = new Date(d.slice(0, 7) + "-01T12:00:00Z"); t.setUTCMonth(t.getUTCMonth() + k); return t.toISOString().slice(0, 10); };
+    const days = dated.map((s) => s.day).concat(A.map((a) => a.applied_on), st.available_from ? [st.available_from] : [], st.available_until ? [st.available_until] : []);
     let lo = days.reduce((m, d) => (d < m ? d : m)), hi = days.reduce((m, d) => (d > m ? d : m));
-    lo = lo.slice(0, 7) + "-01"; const hiD = new Date(hi.slice(0, 7) + "-01T12:00:00Z"); hiD.setUTCMonth(hiD.getUTCMonth() + 1); hi = hiD.toISOString().slice(0, 10);
+    lo = lo.slice(0, 7) + "-01"; hi = monthAdd(hi > monthAdd(today(), 11) ? hi : monthAdd(today(), 11), 1);
     const months = []; for (let m = new Date(lo + "T12:00:00Z"); m.toISOString().slice(0, 10) <= hi; m.setUTCMonth(m.getUTCMonth() + 1)) months.push(m.toISOString().slice(0, 10));
-    const H2 = Math.min(170, Math.max(110, months.length * 14 + 40)), T2 = 8, B2 = 22;
+    const H2 = Math.min(200, Math.max(130, months.length * 11 + 40)), T2 = 8, B2 = 22;
     const y2 = (d) => T2 + (H2 - T2 - B2) * (1 - (dayNum(d) - dayNum(lo)) / (dayNum(hi) - dayNum(lo)));
-    const mEvery = Math.max(1, Math.ceil(months.length / 5));
-    const grid2 = months.map((m, k) => k % mEvery ? "" : `<line class="gl" x1="${L}" x2="${W - R}" y1="${y2(m)}" y2="${y2(m)}"/><text class="ax" x="${L - 8}" y="${y2(m) + 4}" text-anchor="end">${MONTHS_SHORT[+m.slice(5, 7) - 1]}${m.slice(5, 7) === "01" || k === 0 ? " ’" + m.slice(2, 4) : ""}</text>`).join("");
+    // Every label carries its year: "Feb" alone could be any year.
+    const mEvery = months.length > 14 ? 3 : 2;
+    const grid2 = months.map((m, k) => k % mEvery ? "" : `<line class="gl" x1="${L}" x2="${W - R}" y1="${y2(m)}" y2="${y2(m)}"/><text class="ax" x="${L - 8}" y="${y2(m) + 4}" text-anchor="end">${MONTHS_SHORT[+m.slice(5, 7) - 1]} ’${m.slice(2, 4)}</text>`).join("")
+      + `<line class="now" x1="${L}" x2="${W - R}" y1="${y2(today())}" y2="${y2(today())}"/><text class="lbl" x="${W - R - 4}" y="${y2(today()) - 5}" text-anchor="end">today</text>`;
     const band = st.available_from || st.available_until ? (() => {
       const a = y2(st.available_until && st.available_until < hi ? st.available_until : hi), b = y2(st.available_from && st.available_from > lo ? st.available_from : lo);
       return `<rect class="band" x="${L}" y="${a}" width="${W - L - R}" height="${b - a}"/><text class="lbl" x="${L + 6}" y="${a + 13}">Your start window</text>`;
@@ -1334,7 +1339,7 @@ function insightsHtml() {
     <div class="ins-head"><h3>Applications per week</h3>${switcher}</div>
     ${legend}
     ${chart1}
-    <div class="ins-head"><h3>When those jobs start <span class="faint">· one dot per application, same colours${weeks.filter((x) => x.medStart).length >= 3 ? " · line = weekly median" : ""}${dated.some((s) => s.asap) ? " · hollow = ASAP" : ""}</span></h3></div>
+    <div class="ins-head"><h3>When those jobs start <span class="faint">· up = start date, across = week you applied · one dot per application, same colours${weeks.filter((x) => x.medStart).length >= 3 ? " · line = weekly median" : ""}${dated.some((s) => s.asap) ? " · hollow = ASAP" : ""}</span></h3></div>
     ${chart2 || `<p class="faint small ins-empty">None of your applications has a start date yet. Fill in the Starts column to see this chart.</p>`}
     ${missing && dated.length ? `<p class="faint small">Based on the ${dated.length} of ${A.length} applications with a start date. Fill in the Starts column (or "ASAP") to sharpen it.${bad.length ? ` Left out because the start is before the day you applied — worth checking: ${bad.map((a) => esc(a.company)).join(", ")}.` : ""}</p>` : ""}
     ${table}
