@@ -1281,7 +1281,12 @@ function mapHtml(A) {
     const c = clusters.find((c) => Math.hypot(c.xy[0] - p.xy[0], c.xy[1] - p.xy[1]) < 16);
     if (c) { c.members.push(p); c.n += p.apps.length; } else clusters.push({ xy: p.xy, members: [p], n: p.apps.length });
   }
-  const name = (p) => { const l = (p.g.label ?? p.k).split(",")[0].trim(); return l.length > 22 ? l.slice(0, 21) + "…" : l; };
+  // A place's name: your own spelling (first part, capitalised), unless it's a job-board code like "CA-AB-Calgary".
+  const name = (p) => {
+    const own = p.k.split(",")[0].trim(), coded = /^[a-z]{2}-[a-z]{2,3}-/.test(p.k) || own.length < 3;
+    const l = coded ? (p.g.label ?? p.k).split(",")[0].trim() : own.replace(/(^|[\s-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase());
+    return l.length > 22 ? l.slice(0, 21) + "…" : l;
+  };
   const r = (n) => 4 + 3.2 * Math.sqrt(n);
   // Labels: to the right of the circle, else to the left, else left out (the tooltip still has it); never over
   // another label or circle. Biggest places are labelled first.

@@ -1,5 +1,5 @@
 -- Places for the Trends map: each distinct application location is looked up once in OpenStreetMap's
--- Nominatim search and cached here. One lookup per tick at most (their usage policy allows 1 a second).
+-- Nominatim search and cached here. One lookup every 5 seconds at most (their usage policy allows 1 a second).
 
 -- The key a location is stored under: lower case, no accents, single spaces. The app builds the same key.
 create or replace function public.geo_key(t text) returns text language sql immutable set search_path = '' as $$
@@ -72,4 +72,4 @@ $$;
 revoke all on function public.geo_tick() from public, anon, authenticated;
 
 select cron.unschedule('geo-tick') where exists (select 1 from cron.job where jobname = 'geo-tick');
-select cron.schedule('geo-tick', '30 seconds', 'select public.geo_tick()');
+select cron.schedule('geo-tick', '5 seconds', 'select public.geo_tick()');
