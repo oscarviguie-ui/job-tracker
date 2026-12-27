@@ -253,3 +253,13 @@ export const checkDays = Object.fromEntries(Array.from({ length: 45 }, (_, n) =>
   const failed = n % 5 === 0 ? ["Medivia Labs"] : n % 11 === 3 ? ["Medivia Labs", "Canalis Freight"] : [];
   return [daysAgo(n), { checked: companies.length, failed: failed.length, names: failed }];
 }));
+
+// Places for the map, as the database's lookup would have stored them (public.geo_cache).
+export const geo = [
+  ["saint-priest, france", 45.6964, 4.9439, "Saint-Priest, Lyon, France"], ["lyon, france", 45.7578, 4.832, "Lyon, France"],
+  ["amsterdam, netherlands", 52.3728, 4.8936, "Amsterdam, Netherlands"], ["basel, switzerland", 47.5584, 7.5733, "Basel, Switzerland"],
+  ["singapore", 1.2899, 103.8519, "Singapore"], ["antwerp, belgium", 51.2211, 4.3997, "Antwerp, Belgium"],
+  ["rotterdam, netherlands", 51.9244, 4.4777, "Rotterdam, Netherlands"], ["grenoble, france", 45.1876, 5.7358, "Grenoble, France"],
+  ["villeurbanne, france", 45.7719, 4.8902, "Villeurbanne, France"], ["geneva, switzerland", 46.2044, 6.1432, "Geneva, Switzerland"],
+  ["paris, france", 48.8566, 2.3522, "Paris, France"], ["hamburg, germany", 53.5511, 9.9937, "Hamburg, Germany"],
+].map(([q, lat, lng, label]) => ({ q, lat, lng, label, status: "ok" }));

@@ -66,6 +66,9 @@ const S = {
   letterReplace: null,           // id of the letter whose file is being replaced
   insightsOpen: (() => { try { return localStorage.getItem("jt:insights") === "1"; } catch { return false; } })(), // the trends panel under the status bar
   trendSplit: (() => { try { return localStorage.getItem("jt:trendSplit") || "fresh"; } catch { return "fresh"; } })(), // fresh | field | level
+  mapOpen: (() => { try { return localStorage.getItem("jt:map") === "1"; } catch { return false; } })(), // the map under the trends
+  mapView: null,                 // europe | world; null = whichever holds most of your applications
+  land: null, geo: null,         // loaded when the map first opens
 };
 
 function localGet(k, d) { try { return localStorage.getItem("jt:" + k) ?? d; } catch { return d; } }
@@ -1218,6 +1221,104 @@ const TREND_SPLITS = {
     { k: "intern", label: "Internship or alternance", c: "--c2" }],
     of: (a) => (isInternship(a) ? "intern" : "grad") },
 };
+// ── Map of where you applied (second level of the Trends panel) ──
+// Places come from public.geo_cache (each location looked up once by the database); land outlines from land.js.
+const geoKey = (t) => { const k = String(t ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim(); return k || null; };
+const geoParts = (t) => [...new Set(String(t ?? "").split(/\s*[;|]\s*|\s+\/\s+|\s+(?:or|ou)\s+/).map(geoKey).filter((k) => k && k.length >= 3))];
+const NOT_A_PLACE = /^(remote|teletravail|hybrid|hybride|tbd|n\/?a|various|plusieurs.*|multiple.*)$/;
+// Web Mercator, in the same 1000 × 1000 units as land.js.
+const merc = (lng, lat) => { lat = Math.max(-80, Math.min(84, lat)); return [(lng + 180) / 360 * 1000, (1 - Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) / Math.PI) / 2 * 1000]; };
+const MAP_FRAMES = {
+  europe: { label: "Europe", nw: merc(-11, 60.5), se: merc(30, 35.5) },
+  world: { label: "World", nw: merc(-168, 74), se: merc(180, -50) },
+};
+let mapLoading = null;
+async function loadMapData() {
+  if (mapLoading) return mapLoading;
+  mapLoading = (async () => {
+    const [land, geo] = await Promise.all([import("./land.js"), sb.from("geo_cache").select("q,lat,lng,label,status")]);
+    S.land = land;
+    S.geo = new Map((geo.data ?? []).map((g) => [g.q, g]));
+  })();
+  try { await mapLoading; } finally { mapLoading = null; }
+  const el = $("#insights");
+  if (el && S.insightsOpen) el.outerHTML = insightsHtml();
+}
+function mapHtml(A) {
+  if (!S.mapOpen) return "";
+  if (!S.land || !S.geo) { loadMapData(); return `<div class="ins-map"><p class="faint small">Loading the map…</p></div>`; }
+  // Places with their applications; and what can't be placed yet.
+  const places = new Map(); let noLoc = 0, waiting = 0, notFound = [];
+  for (const a of A) {
+    const parts = geoParts(a.location).filter((k) => !NOT_A_PLACE.test(k));
+    if (!parts.length) { noLoc++; continue; }
+    for (const k of parts) {
+      const g = S.geo.get(k);
+      if (!g || g.status === "pending" || g.status === "sent") { waiting++; continue; }
+      if (g.status !== "ok") { notFound.push(a.location); continue; }
+      const p = places.get(k) ?? { k, g, apps: [] };
+      p.apps.push(a); places.set(k, p);
+    }
+  }
+  const byPoint = new Map();
+  for (const p of places.values()) {
+    const key = `${p.g.lat.toFixed(2)},${p.g.lng.toFixed(2)}`, q = byPoint.get(key);
+    if (q) q.apps.push(...p.apps.filter((a) => !q.apps.includes(a))); else byPoint.set(key, { ...p, apps: [...p.apps] });
+  }
+  const pts = [...byPoint.values()];
+  const inFrame = (f, p) => { const [x, y] = merc(p.g.lng, p.g.lat); return x >= f.nw[0] && x <= f.se[0] && y >= f.nw[1] && y <= f.se[1]; };
+  const euShare = pts.length ? pts.filter((p) => inFrame(MAP_FRAMES.europe, p)).reduce((n, p) => n + p.apps.length, 0) / pts.reduce((n, p) => n + p.apps.length, 0) : 1;
+  const view = S.mapView ?? (euShare >= 0.6 ? "europe" : "world"), f = MAP_FRAMES[view];
+  const full = Math.round(Math.max(300, Math.min(1400, (document.querySelector(".log-tools")?.clientWidth || 800) - 38)));
+  // Fit the area of interest into the panel; the land outline extends well beyond it, so the margins show land too.
+  const fw = f.se[0] - f.nw[0], fh = f.se[1] - f.nw[1], Wm = full, Hm = Math.round(Math.min(560, Math.max(240, (Wm * fh) / fw))), s = Math.min(Wm / fw, Hm / fh);
+  const ox = (Wm - fw * s) / 2, oy = (Hm - fh * s) / 2;
+  const px = (g) => { const [x, y] = merc(g.lng, g.lat); return [ox + (x - f.nw[0]) * s, oy + (y - f.nw[1]) * s]; };
+  // Merge places that would overlap on screen (Paris and its suburbs at Europe scale), biggest first.
+  const vis = pts.filter((p) => inFrame(f, p)).map((p) => ({ ...p, xy: px(p.g) })).sort((a, b) => b.apps.length - a.apps.length);
+  const clusters = [];
+  for (const p of vis) {
+    const c = clusters.find((c) => Math.hypot(c.xy[0] - p.xy[0], c.xy[1] - p.xy[1]) < 16);
+    if (c) { c.members.push(p); c.n += p.apps.length; } else clusters.push({ xy: p.xy, members: [p], n: p.apps.length });
+  }
+  const name = (p) => { const l = (p.g.label ?? p.k).split(",")[0].trim(); return l.length > 22 ? l.slice(0, 21) + "…" : l; };
+  const r = (n) => 4 + 3.2 * Math.sqrt(n);
+  // Labels: to the right of the circle, else to the left, else left out (the tooltip still has it); never over
+  // another label or circle. Biggest places are labelled first.
+  const taken = clusters.map((c) => [c.xy[0] - r(c.n), c.xy[1] - r(c.n), c.xy[0] + r(c.n), c.xy[1] + r(c.n)]);
+  const hits = (b) => taken.some((t) => b[0] < t[2] && b[2] > t[0] && b[1] < t[3] && b[3] > t[1]);
+  const dots = clusters.map((c, i) => {
+    const names = [...new Set(c.members.map(name))], head = names[0], more = names.length - 1;
+    const tip = `${head}${more ? ` and nearby: ${names.slice(1).join(", ")}` : ""} — ${c.n} application${c.n > 1 ? "s" : ""}\n`
+      + c.members.flatMap((m) => m.apps).slice(0, 12).map((a) => `· ${a.company}${a.role ? " — " + a.role : ""}`).join("\n") + (c.n > 12 ? "\n…" : "");
+    const text = `${head}${more ? " area" : ""}`, tw = (text.length + String(c.n).length + 1) * 7, rr = r(c.n);
+    let label = "";
+    for (const side of [1, -1]) {
+      const x = side > 0 ? c.xy[0] + rr + 4 : c.xy[0] - rr - 4 - tw, box = [x - 2, c.xy[1] - 9, x + tw + 2, c.xy[1] + 7];
+      if (box[0] < 2 || box[2] > Wm - 2 || hits(box)) continue;
+      taken.push(box);
+      label = `<text class="plabel" x="${x}" y="${c.xy[1] + 4}">${esc(text)} <tspan>${c.n}</tspan></text>`;
+      break;
+    }
+    return `<g class="hit"><title>${esc(tip)}</title><circle class="place" cx="${c.xy[0]}" cy="${c.xy[1]}" r="${rr}"/>${label}</g>`;
+  }).join("");
+  const outside = pts.filter((p) => !inFrame(f, p));
+  const outN = outside.reduce((n, p) => n + p.apps.length, 0);
+  const land = view === "europe" ? S.land.EUROPE : S.land.WORLD;
+  const svg = `<svg class="ins-chart ins-mapsvg" viewBox="0 0 ${Wm} ${Hm}" role="img" aria-label="Map of the places you applied to">
+    <defs><clipPath id="mapclip"><rect width="${Wm}" height="${Hm}" rx="6"/></clipPath></defs>
+    <g clip-path="url(#mapclip)"><g transform="translate(${ox} ${oy}) scale(${s}) translate(${-f.nw[0]} ${-f.nw[1]})"><path class="land" d="${land}"/></g>${dots}</g></svg>`;
+  const total = A.length, placedN = new Set(pts.flatMap((p) => p.apps)).size;
+  const viewSw = `<div class="ins-switch" role="radiogroup" aria-label="Map area">${Object.entries(MAP_FRAMES).map(([k, v]) => `<button type="button" role="radio" data-act="map-view" data-view="${k}" aria-checked="${view === k}">${v.label}</button>`).join("")}</div>`;
+  const notes = [
+    outN && view === "europe" ? `<button class="linkish" data-act="map-view" data-view="world">${outN} outside Europe (${[...new Set(outside.map(name))].slice(0, 4).join(", ")}${outside.length > 4 ? "…" : ""})</button>` : "",
+    noLoc ? `${noLoc} with no location` : "", waiting ? `${waiting} still being placed` : "", notFound.length ? `${notFound.length} not found (${[...new Set(notFound)].slice(0, 3).map(esc).join(", ")})` : "",
+  ].filter(Boolean).join(" · ");
+  return `<div class="ins-map">
+    <div class="ins-head"><h3>Where you applied <span class="faint">· ${placedN} of ${total} placed · circle size = applications · hover for the list</span></h3>${viewSw}</div>
+    ${svg}${notes ? `<p class="faint small">${notes}</p>` : ""}</div>`;
+}
+
 function trendData() {
   const A = seasonRows().filter((a) => a.applied_on);
   if (!A.length) return null;
@@ -1362,7 +1463,8 @@ function insightsHtml() {
         ${chart2 || `<p class="faint small ins-empty">No start dates yet. Fill in the Starts column to see this chart.</p>`}</figure>
     </div>
     ${bad.length ? `<p class="faint small">Left out of the start chart because the start is before the day you applied — worth checking: ${bad.map((a) => esc(a.company)).join(", ")}.</p>` : ""}
-    ${table}
+    <div class="ins-foot">${table}<button type="button" class="ins-more" data-act="toggle-map" aria-expanded="${S.mapOpen}">Map of where you applied${ICON_CARET}</button></div>
+    ${mapHtml(A)}
   </section>`;
 }
 function appsView() {
@@ -3211,6 +3313,8 @@ document.addEventListener("click", async (e) => {
     case "clear-filters": clearFilters(); S.appsQuery = ""; S.onlyNudge = false; return render();
     case "only-nudge": S.onlyNudge = !S.onlyNudge; return render();
     case "toggle-insights": S.insightsOpen = !S.insightsOpen; localSet("insights", S.insightsOpen ? "1" : "0"); return render();
+    case "toggle-map": { S.mapOpen = !S.mapOpen; localSet("map", S.mapOpen ? "1" : "0"); if (S.mapOpen) S.geo = null; const ins = $("#insights"); if (ins) ins.outerHTML = insightsHtml(); return; }
+    case "map-view": { S.mapView = el.dataset.view; const ins = $("#insights"); if (ins) ins.outerHTML = insightsHtml(); return; }
     case "trend-split": { S.trendSplit = el.dataset.split; localSet("trendSplit", S.trendSplit); const ins = $("#insights"); if (ins) ins.outerHTML = insightsHtml(); return; }
     case "followed-up": return markFollowedUp();
     case "use-contact": return useContact(el.dataset.email);

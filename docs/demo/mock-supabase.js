@@ -13,8 +13,9 @@ const db = SAMPLE ? {
   settings: [structuredClone(D.settings)],
   letters: structuredClone(D.letters),
   brands: [],
+  geo_cache: structuredClone(D.geo),
 } : {
-  companies: [], applications: [], application_events: [], postings: [], letters: [], brands: [],
+  companies: [], applications: [], application_events: [], postings: [], letters: [], brands: [], geo_cache: [],
   settings: [{ ...structuredClone(D.BLANK_SETTINGS), updated_at: new Date().toISOString() }],
 };
 const files = new Map(SAMPLE ? Object.entries(D.files) : []);
