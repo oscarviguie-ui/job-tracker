@@ -1377,3 +1377,5 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
 .ins-chart .cell.asap { fill: var(--surface); stroke: var(--dot, var(--s-applied)); stroke-width: 2; }
 .ins-chart .hit:hover .cell { filter: brightness(1.1); }
 .ins-chart .ax.cur { fill: var(--ink); font-weight: 600; }
+.ins-chart .nostart { fill: var(--muted); font-size: 12px; }
+.ins-chart .nostart .big { fill: var(--ink); font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }

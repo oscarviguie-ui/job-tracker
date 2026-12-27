@@ -1341,7 +1341,9 @@ function insightsHtml() {
     }).join("");
     const yearSep = months.map((m, i) => (i && m.slice(5, 7) === "01" ? `<line class="gl" x1="${L + colW * i}" x2="${L + colW * i}" y1="${TC - 12}" y2="${HC - BC}"/>` : "")
       + (colW < 44 && ((i === 0 && !["01", "12", "11"].includes(m.slice(5, 7))) || m.slice(5, 7) === "01") ? `<text class="ax" x="${L + colW * i + 3}" y="${TC - 3}">${m.slice(0, 4)}</text>` : "")).join("");
-    return `<svg class="ins-chart" viewBox="0 0 ${Wc} ${HC}" role="img" aria-label="Start month of the jobs you applied to, one square per application">${win}${yearSep}${cells}<line class="base" x1="${L}" x2="${Wc - R}" y1="${HC - BC}" y2="${HC - BC}"/></svg>`;
+    const noStart = A.filter((a) => !String(a.starts ?? "").trim()).length;
+    const noStartTxt = `<text class="nostart" x="${Wc - R}" y="${TC + 14}" text-anchor="end"><tspan class="big">${Math.round((100 * noStart) / A.length)}%</tspan> no start date</text><text class="lbl" x="${Wc - R}" y="${TC + 30}" text-anchor="end">${noStart} of ${A.length} applications</text>`;
+    return `<svg class="ins-chart" viewBox="0 0 ${Wc} ${HC}" role="img" aria-label="Start month of the jobs you applied to, one square per application; ${noStart} of ${A.length} have no start date">${win}${yearSep}${cells}${noStartTxt}<line class="base" x1="${L}" x2="${Wc - R}" y1="${HC - BC}" y2="${HC - BC}"/></svg>`;
   })();
   const legend = `<div class="ins-legend">${split.groups.map((g) => ({ g, k: A.filter((a) => split.of(a) === g.k).length })).filter((x) => x.k)
     .map(({ g, k }) => `<span><i style="background:var(${g.c})"></i>${esc(g.label)}<b>${k}</b></span>`).join("")}</div>`;
@@ -1359,7 +1361,7 @@ function insightsHtml() {
       <figure><figcaption>When those jobs start <span class="faint">· one square per application, by start month${dated.some((s) => s.asap) ? " · outlined = ASAP" : ""}</span></figcaption>
         ${chart2 || `<p class="faint small ins-empty">No start dates yet. Fill in the Starts column to see this chart.</p>`}</figure>
     </div>
-    ${missing ? `<p class="faint small">${dated.length ? `Start chart: ${dated.length} of ${A.length} applications have a start date.` : "No start dates yet."} Fill in the Starts column (or "ASAP") to add the rest.${bad.length ? ` Left out because the start is before the day you applied — worth checking: ${bad.map((a) => esc(a.company)).join(", ")}.` : ""}</p>` : ""}
+    ${bad.length ? `<p class="faint small">Left out of the start chart because the start is before the day you applied — worth checking: ${bad.map((a) => esc(a.company)).join(", ")}.</p>` : ""}
     ${table}
   </section>`;
 }
