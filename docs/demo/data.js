@@ -168,7 +168,9 @@ export const applications = A.map(([company_id, role, contract, location, status
   const applied = !["saved", "skipped", "missed"].includes(status);
   return {
     id: 501 + i, company: c.name, company_id, posting_id: null, role, contract, location,
-    url: `${c.careers_url}/${2001 + i}`, status, priority, date_posted: daysAgo(ago + 5),
+    url: `${c.careers_url}/${2001 + i}`, status, priority,
+    // Ad age at application varies (older early on, fresher lately); a few ads have no posting date.
+    date_posted: i % 7 === 3 ? null : daysAgo(ago + (ago > 45 ? [4, 12, 20, 9][i % 4] : [2, 5, 11, 1, 3][i % 5])),
     applied_on: applied ? daysAgo(ago) : null, response_on: responded(status) ? daysAgo(Math.max(0, ago - 7)) : null,
     follow_up_on: null, next_step, contact: null,
     documents: applied ? "CV + cover letter" : null, notes, created_at: at(ago + 1), updated_at: at(Math.max(0, ago - 7)),

@@ -65,6 +65,7 @@ const S = {
   letterEdit: null,              // the letter open in the preview / quick editor
   letterReplace: null,           // id of the letter whose file is being replaced
   insightsOpen: (() => { try { return localStorage.getItem("jt:insights") === "1"; } catch { return false; } })(), // the trends panel under the status bar
+  trendSplit: (() => { try { return localStorage.getItem("jt:trendSplit") || "fresh"; } catch { return "fresh"; } })(), // fresh | field | level
 };
 
 function localGet(k, d) { try { return localStorage.getItem("jt:" + k) ?? d; } catch { return d; } }
@@ -1184,121 +1185,158 @@ function startForTrend(a) {
   const d = startDay(a);
   return d ? { day: d, asap: false } : null;
 }
+// Kind of work from the title — the same rules as the database's public.role_field (first match wins), plus a
+// fallback for analyst roles the rules don't place (they are almost always market or research roles here).
+const FIELD_RULES = [
+  ["data", /(?<![\p{L}\p{N}])(data|donnees|bi|business intelligence|digital|numerique|software|logiciel|developpeur|developer|devops|cloud|cyber|informatique|machine learning|ia|ai|it)(?![\p{L}\p{N}])/u],
+  ["markets", /(?<![\p{L}\p{N}])(trad|trading|trader|markets?|marches?|commodit|matieres premieres|origination|originator|structur|pricing|quant|quantitative|risk|risque|market operator|middle office|deals desk)/u],
+  ["finance", /(?<![\p{L}\p{N}])(financ|invest|m&a|private equity|banking|banque|credit|valuation|fund|fonds|asset manag|gestion d.actifs|controle de gestion|controller|accounting|comptab|audit|tax|fiscal|treasury|tresorerie|actuar|wealth|capital)/u],
+  ["engineering", /(?<![\p{L}\p{N}])(ingenieur|ingenieure|engineer|engineering|eit|technicien|technician|charge d.affaires|chargee d.affaires|projeteur|bureau d.etudes|methodes|maintenance|commissioning|mise en service|exploitation|surete|reliability|fiabilite|instrumentation|electricite|mecanique|mechanical|electrical|civil|structural|process|procedes|hvac|cvc)/u],
+  ["consulting", /(?<![\p{L}\p{N}])(consult|conseil|advisory|strateg|strategie|strategy)/u],
+  ["projects", /(?<![\p{L}\p{N}])(project|projet|projets|developpement|development|business developer|business development|chef de projet)/u],
+  ["markets", /(?<![\p{L}\p{N}])(analyst|analyste|economi|actifs)/u],
+];
+const foldText = (t) => String(t ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const roleField = (title) => { const t = foldText(title); return (FIELD_RULES.find(([, rx]) => rx.test(t)) ?? ["other"])[0]; };
+// Internship (or apprenticeship) versus a graduate-level role, from the Type column, else the title.
+const isInternship = (a) => /(?<![\p{L}])(stage|stagiaire|intern|interns|internship|alternan|apprenti|summer (analyst|associate|intern)|off.cycle|fin d.etudes|pfe|tfe)/u.test(foldText(`${a.contract ?? ""} ${a.role ?? ""}`));
+// How fresh the ad was when you applied.
+const adAge = (a) => (a.date_posted && a.applied_on ? daysBetween(a.date_posted, a.applied_on) : null);
+const TREND_SPLITS = {
+  fresh: { label: "Freshness", groups: [
+    { k: "fresh", label: "Within a week of posting", c: "--s-applied" },
+    { k: "stale", label: "Older ad", c: "--t-pending" },
+    { k: "unknown", label: "Posting date unknown", c: "--s-no_response" }],
+    of: (a) => { const d = adAge(a); return d === null ? "unknown" : d <= 7 ? "fresh" : "stale"; } },
+  field: { label: "Field", groups: [
+    { k: "markets", label: "Markets & trading", c: "--c1" }, { k: "finance", label: "Finance & investment", c: "--c2" },
+    { k: "consulting", label: "Consulting & strategy", c: "--c3" }, { k: "eng", label: "Engineering & projects", c: "--c4" },
+    { k: "data", label: "Data & digital", c: "--c5" }, { k: "other", label: "Other", c: "--s-saved" }],
+    of: (a) => { const f = roleField(a.role); return f === "engineering" || f === "projects" ? "eng" : f; } },
+  level: { label: "Level", groups: [
+    { k: "grad", label: "Graduate-level (CDI, CDD, VIE, graduate programme)", c: "--c1" },
+    { k: "intern", label: "Internship or alternance", c: "--c2" }],
+    of: (a) => (isInternship(a) ? "intern" : "grad") },
+};
 function trendData() {
   const A = seasonRows().filter((a) => a.applied_on);
   if (!A.length) return null;
   const first = weekStart(A.map((a) => a.applied_on).sort()[0]), last = weekStart(today());
   const weeks = [];
   for (let w = first; w <= last; w = addDays(w, 7)) weeks.push({ w, apps: [], starts: [] });
-  const at = new Map(weeks.map((x, i) => [x.w, i]));
+  const at = new Map(weeks.map((x, i) => [x.w, i])), bad = [];
   for (const a of A) {
     const wk = weeks[at.get(weekStart(a.applied_on))];
     if (!wk) continue;
     wk.apps.push(a);
     const st = startForTrend(a);
-    if (st) wk.starts.push({ a, ...st });
+    if (st && st.day < a.applied_on) bad.push(a);
+    else if (st) wk.starts.push({ a, ...st });
   }
   weeks.forEach((x, i) => {
     const win = weeks.slice(Math.max(0, i - 3), i + 1);
     x.avg4 = win.reduce((n, y) => n + y.apps.length, 0) / win.length;
     x.medStart = x.starts.length ? numDay(median(x.starts.map((s) => dayNum(s.day)))) : null;
   });
-  const dated = weeks.flatMap((x) => x.starts);
-  return { A, weeks, dated };
+  return { A, weeks, bad, dated: weeks.flatMap((x) => x.starts) };
 }
 function insightsHtml() {
   if (!S.insightsOpen) return "";
   const T = trendData();
   if (!T) return `<section class="insights" id="insights"><p class="faint">Trends appear once you've logged an application with its date.</p></section>`;
-  const { A, weeks, dated } = T;
+  const { A, weeks, dated, bad } = T;
+  const split = TREND_SPLITS[S.trendSplit] ?? TREND_SPLITS.fresh;
+  const colorOf = (a) => split.groups.find((g) => g.k === split.of(a))?.c ?? "--s-saved";
+
   // Headline figures: the last four weeks against the four before.
-  const lastN = (from, to) => weeks.slice(Math.max(0, weeks.length - to), weeks.length - from);
-  const recent = lastN(0, 4), before = lastN(4, 8);
+  const recent = weeks.slice(-4), before = weeks.length >= 8 ? weeks.slice(-8, -4) : [];
   const count = (ws) => ws.reduce((n, x) => n + x.apps.length, 0);
   const nNow = count(recent), nBefore = count(before);
   const medOf = (ws) => { const v = ws.flatMap((x) => x.starts).map((s) => dayNum(s.day)); return v.length ? numDay(median(v)) : null; };
   const sNow = medOf(recent), sBefore = before.length ? medOf(before) : null;
-  const leads = dated.map((s) => monthsBetween(s.a.applied_on, s.day));
-  const lead = median(leads);
-  const st = S.settings ?? {};
-  const inWin = st.available_from || st.available_until
-    ? dated.filter((s) => (!st.available_from || s.day >= st.available_from) && (!st.available_until || s.day <= st.available_until)).length : null;
-  const delta = (a, b, unit) => (b === null || b === undefined ? "" : a === b ? `same as the 4 weeks before` : `${a > b ? "+" : "−"}${Math.abs(a - b)}${unit} vs the 4 weeks before`);
   const shift = sNow && sBefore ? Math.round(monthsBetween(sBefore, sNow) * 10) / 10 : null;
+  const aged = A.filter((a) => adAge(a) !== null), freshN = aged.filter((a) => adAge(a) <= 7).length;
+  const agedRecent = recent.flatMap((x) => x.apps).filter((a) => adAge(a) !== null);
+  const waiting = A.filter((a) => ["applied", "no_response"].includes(a.status) && !a.responded).length;
+  const nudgeN = A.filter((a) => nudgeDays(a) !== null).length;
   const stats = [
-    { k: "Last 4 weeks", v: `${nNow}`, sub: before.length ? delta(nNow, nBefore, "") : `${(nNow / Math.max(1, recent.length)).toFixed(1)} a week` },
-    { k: "Weekly pace", v: (nNow / Math.max(1, recent.length)).toFixed(1), sub: before.length ? `was ${(nBefore / before.length).toFixed(1)} a week` : "a week, on average" },
-    { k: "Median start, last 4 weeks", v: sNow ? monYear(sNow) : "–", sub: shift === null ? (sNow ? "" : "no start dates yet") : shift === 0 ? "no change" : `${shift > 0 ? "later" : "earlier"} by ${Math.abs(shift)} mo than before` },
-    { k: "Applied → start", v: lead === null ? "–" : `${lead.toFixed(1)} mo`, sub: lead === null ? "" : "median lead time" },
-    ...(inWin === null ? [] : [{ k: "In your start window", v: dated.length ? `${Math.round((100 * inWin) / dated.length)}%` : "–", sub: `${inWin} of ${dated.length} dated` }]),
+    { k: "Last 4 weeks", v: `${nNow}`, sub: before.length ? (nNow === nBefore ? "same as the 4 weeks before" : `${nNow > nBefore ? "+" : "−"}${Math.abs(nNow - nBefore)} vs the 4 weeks before`) : `${(nNow / Math.max(1, recent.length)).toFixed(1)} a week` },
+    { k: "Applied within a week of posting", v: aged.length ? `${Math.round((100 * freshN) / aged.length)}%` : "–",
+      sub: aged.length ? `${freshN} of ${aged.length} dated${agedRecent.length ? ` · last 4 weeks ${Math.round((100 * agedRecent.filter((a) => adAge(a) <= 7).length) / agedRecent.length)}%` : ""}` : "add the Posted date" },
+    { k: "Median start, last 4 weeks", v: sNow ? monYear(sNow) : "–", sub: shift === null ? `${dated.length} of ${A.length} have a start date` : shift === 0 ? "no change" : `${shift > 0 ? "later" : "earlier"} by ${Math.abs(shift)} mo than before` },
+    { k: "Waiting for a reply", v: `${waiting}`, sub: nudgeN ? `${nudgeN} past ${nudgeAfter()} days` : "none past the follow-up delay", act: nudgeN ? "only-nudge" : null },
   ];
 
-  // Geometry shared by both charts: one column per week.
-  // Drawn at the panel's real width, so text stays at its set size (the page re-draws on resize).
+  // Geometry shared by both charts: one column per week, drawn at the panel's real width.
   const W = Math.round(Math.max(300, Math.min(1400, (document.querySelector(".log-tools")?.clientWidth || 800) - 38))), L = 44, R = 12, n = weeks.length, colW = (W - L - R) / n;
   const cx = (i) => L + colW * (i + 0.5);
-  const wkLabel = (w) => shortDate(w);
-  // Week labels: the current week, then every few weeks back, as many as fit (about 60px each).
   const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor((W - L - R) / 60))));
-  const xAxis = (y) => weeks.map((x, i) => ((n - 1 - i) % every === 0 ? `<text class="ax" x="${cx(i)}" y="${y}" text-anchor="middle">${wkLabel(x.w)}</text>` : "")).join("");
+  const xAxis = (y) => weeks.map((x, i) => ((n - 1 - i) % every === 0 ? `<text class="ax" x="${cx(i)}" y="${y}" text-anchor="middle">${shortDate(x.w)}</text>` : "")).join("");
 
-  // Chart 1: applications per week (bars) and the 4-week average (line).
-  const H1 = 150, T1 = 10, B1 = 22, maxN = Math.max(2, ...weeks.map((x) => x.apps.length));
+  // Chart 1: applications per week, each bar split by the chosen view, and the 4-week average.
+  const H1 = 150, T1 = 14, B1 = 22, maxN = Math.max(2, ...weeks.map((x) => x.apps.length));
   const step = maxN <= 5 ? 1 : maxN <= 10 ? 2 : 5, top = Math.ceil(maxN / step) * step;
   const y1 = (v) => T1 + (H1 - T1 - B1) * (1 - v / top);
-  const bw = Math.max(4, Math.min(28, colW - 6));
+  const bw = Math.max(4, Math.min(34, colW - 8));
   const grid1 = Array.from({ length: top / step + 1 }, (_, k) => k * step).map((v) => `<line class="gl" x1="${L}" x2="${W - R}" y1="${y1(v)}" y2="${y1(v)}"/><text class="ax" x="${L - 8}" y="${y1(v) + 4}" text-anchor="end">${v}</text>`).join("");
   const bars = weeks.map((x, i) => {
-    const h = y1(0) - y1(x.apps.length), r = Math.min(4, bw / 2, h);
-    const tip = `Week of ${wkLabel(x.w)}: ${x.apps.length} application${x.apps.length === 1 ? "" : "s"}${x.apps.length ? " — " + x.apps.slice(0, 6).map((a) => a.company).join(", ") + (x.apps.length > 6 ? "…" : "") : ""}`;
-    return `<g class="hit"><title>${esc(tip)}</title><rect x="${cx(i) - colW / 2}" y="${T1}" width="${colW}" height="${H1 - T1 - B1}" fill="transparent"/>
-      ${x.apps.length ? `<path class="bar" d="M${cx(i) - bw / 2},${y1(0)} V${y1(x.apps.length) + r} q0,-${r} ${r},-${r} H${cx(i) + bw / 2 - r} q${r},0 ${r},${r} V${y1(0)} Z"/>` : ""}</g>`;
+    const segs = split.groups.map((g) => ({ g, k: x.apps.filter((a) => split.of(a) === g.k).length })).filter((s) => s.k);
+    let acc = 0, out = "";
+    segs.forEach((s, j) => {
+      const yb = y1(acc), last = j === segs.length - 1, yt = y1(acc + s.k) + (last ? 0 : 2), r = last ? Math.min(4, bw / 2, yb - yt) : 0;
+      out += `<path class="seg" style="fill:var(${s.g.c})" d="M${cx(i) - bw / 2},${yb} V${yt + r} q0,-${r} ${r},-${r} H${cx(i) + bw / 2 - r} q${r},0 ${r},${r} V${yb} Z"/>`;
+      acc += s.k;
+    });
+    const tip = `Week of ${shortDate(x.w)}: ${x.apps.length} application${x.apps.length === 1 ? "" : "s"}${segs.length ? " — " + segs.map((s) => `${s.k} ${s.g.label.toLowerCase()}`).join(", ") : ""}`;
+    return `<g class="hit"><title>${esc(tip)}</title><rect x="${cx(i) - colW / 2}" y="${T1}" width="${colW}" height="${H1 - T1 - B1}" fill="transparent"/>${out}
+      ${x.apps.length ? `<text class="val" x="${cx(i)}" y="${y1(x.apps.length) - 4}" text-anchor="middle">${x.apps.length}</text>` : ""}</g>`;
   }).join("");
   const avgPath = weeks.map((x, i) => `${i ? "L" : "M"}${cx(i).toFixed(1)},${y1(x.avg4).toFixed(1)}`).join(" ");
-  const lastAvg = weeks[n - 1].avg4;
-  const chart1 = `<svg class="ins-chart" viewBox="0 0 ${W} ${H1}" role="img" aria-label="Applications per week, with the 4-week average">
-    ${grid1}${bars}
-    <path class="avg" d="${avgPath}"/>
-    <line class="base" x1="${L}" x2="${W - R}" y1="${y1(0)}" y2="${y1(0)}"/>${xAxis(H1 - 6)}</svg>`;
+  const chart1 = `<svg class="ins-chart" viewBox="0 0 ${W} ${H1}" role="img" aria-label="Applications per week by ${split.label.toLowerCase()}, with the 4-week average">
+    ${grid1}${bars}<path class="avg" d="${avgPath}"/><line class="base" x1="${L}" x2="${W - R}" y1="${y1(0)}" y2="${y1(0)}"/>${xAxis(H1 - 6)}</svg>`;
 
-  // Chart 2: when each job starts (dots), the weekly median (line), and your start window (band).
+  // Chart 2: when each job starts (dots, coloured like the bars), the weekly median, and your start window.
+  const st = S.settings ?? {};
   let chart2 = "";
   if (dated.length) {
     const days = dated.map((s) => s.day).concat(st.available_from ? [st.available_from] : [], st.available_until ? [st.available_until] : []);
     let lo = days.reduce((m, d) => (d < m ? d : m)), hi = days.reduce((m, d) => (d > m ? d : m));
     lo = lo.slice(0, 7) + "-01"; const hiD = new Date(hi.slice(0, 7) + "-01T12:00:00Z"); hiD.setUTCMonth(hiD.getUTCMonth() + 1); hi = hiD.toISOString().slice(0, 10);
     const months = []; for (let m = new Date(lo + "T12:00:00Z"); m.toISOString().slice(0, 10) <= hi; m.setUTCMonth(m.getUTCMonth() + 1)) months.push(m.toISOString().slice(0, 10));
-    const H2 = Math.min(220, Math.max(130, months.length * 22 + 40)), T2 = 10, B2 = 22;
+    const H2 = Math.min(170, Math.max(110, months.length * 14 + 40)), T2 = 8, B2 = 22;
     const y2 = (d) => T2 + (H2 - T2 - B2) * (1 - (dayNum(d) - dayNum(lo)) / (dayNum(hi) - dayNum(lo)));
-    const mEvery = Math.max(1, Math.ceil(months.length / 6));
+    const mEvery = Math.max(1, Math.ceil(months.length / 5));
     const grid2 = months.map((m, k) => k % mEvery ? "" : `<line class="gl" x1="${L}" x2="${W - R}" y1="${y2(m)}" y2="${y2(m)}"/><text class="ax" x="${L - 8}" y="${y2(m) + 4}" text-anchor="end">${MONTHS_SHORT[+m.slice(5, 7) - 1]}${m.slice(5, 7) === "01" || k === 0 ? " ’" + m.slice(2, 4) : ""}</text>`).join("");
     const band = st.available_from || st.available_until ? (() => {
       const a = y2(st.available_until && st.available_until < hi ? st.available_until : hi), b = y2(st.available_from && st.available_from > lo ? st.available_from : lo);
-      return `<rect class="band" x="${L}" y="${a}" width="${W - L - R}" height="${b - a}"/><text class="lbl" x="${L + 6}" y="${a + 14}">Your start window</text>`;
+      return `<rect class="band" x="${L}" y="${a}" width="${W - L - R}" height="${b - a}"/><text class="lbl" x="${L + 6}" y="${a + 13}">Your start window</text>`;
     })() : "";
     const dots = weeks.flatMap((x, i) => x.starts.map((s, j) => {
       const off = x.starts.length > 1 ? (j - (x.starts.length - 1) / 2) * Math.min(7, (colW - 8) / x.starts.length) : 0;
-      const tip = `${s.a.company} — ${s.a.role ?? ""}: applied ${shortDate(s.a.applied_on)}, starts ${s.a.starts}`;
-      return `<g class="hit"><title>${esc(tip)}</title><circle cx="${cx(i) + off}" cy="${y2(s.day)}" r="9" fill="transparent"/><circle class="dot${s.asap ? " asap" : ""}" cx="${cx(i) + off}" cy="${y2(s.day)}" r="4.5"/></g>`;
+      const age = adAge(s.a);
+      const tip = `${s.a.company} — ${s.a.role ?? ""}: applied ${shortDate(s.a.applied_on)}${age === null ? "" : `, ${age} d after posting`}, starts ${s.a.starts}`;
+      return `<g class="hit"><title>${esc(tip)}</title><circle cx="${cx(i) + off}" cy="${y2(s.day)}" r="9" fill="transparent"/><circle class="dot${s.asap ? " asap" : ""}" style="--dot:var(${colorOf(s.a)})" cx="${cx(i) + off}" cy="${y2(s.day)}" r="4.5"/></g>`;
     })).join("");
     const medPts = weeks.map((x, i) => (x.medStart ? [cx(i), y2(x.medStart)] : null)).filter(Boolean);
-    const medPath = medPts.length > 1 ? `<path class="med" d="${medPts.map((p, k) => `${k ? "L" : "M"}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ")}"/>` : "";
-    const lastMed = medPts[medPts.length - 1];
+    const medPath = medPts.length >= 3 ? `<path class="med" d="${medPts.map((p, k) => `${k ? "L" : "M"}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ")}"/>` : "";
     chart2 = `<svg class="ins-chart" viewBox="0 0 ${W} ${H2}" role="img" aria-label="Start date of each job you applied to, by the week you applied">
-      ${band}${grid2}${medPath}${dots}
-      <line class="base" x1="${L}" x2="${W - R}" y1="${H2 - B2}" y2="${H2 - B2}"/>${xAxis(H2 - 6)}</svg>`;
+      ${band}${grid2}${medPath}${dots}<line class="base" x1="${L}" x2="${W - R}" y1="${H2 - B2}" y2="${H2 - B2}"/>${xAxis(H2 - 6)}</svg>`;
   }
+  const legend = `<div class="ins-legend">${split.groups.map((g) => ({ g, k: A.filter((a) => split.of(a) === g.k).length })).filter((x) => x.k)
+    .map(({ g, k }) => `<span><i style="background:var(${g.c})"></i>${esc(g.label)}<b>${k}</b></span>`).join("")}<span class="ins-key"><i class="dash"></i>4-week average</span></div>`;
+  const switcher = `<div class="ins-switch" role="radiogroup" aria-label="Colour the bars by">${Object.entries(TREND_SPLITS).map(([k, v]) =>
+    `<button type="button" role="radio" data-act="trend-split" data-split="${k}" aria-checked="${split === v}">${v.label}</button>`).join("")}</div>`;
   const missing = A.length - dated.length;
-  const table = `<details class="ins-table"><summary>Show as a table</summary><table><thead><tr><th>Week of</th><th>Applications</th><th>4-week avg</th><th>With a start date</th><th>Median start</th></tr></thead><tbody>
-    ${weeks.slice().reverse().map((x) => `<tr><td>${wkLabel(x.w)}</td><td>${x.apps.length}</td><td>${x.avg4.toFixed(1)}</td><td>${x.starts.length}</td><td>${x.medStart ? monYear(x.medStart) : "–"}</td></tr>`).join("")}</tbody></table></details>`;
+  const table = `<details class="ins-table"><summary>Show as a table</summary><table><thead><tr><th>Week of</th><th>Applications</th>${split.groups.map((g) => `<th>${esc(g.label)}</th>`).join("")}<th>4-week avg</th><th>Median start</th></tr></thead><tbody>
+    ${weeks.slice().reverse().map((x) => `<tr><td>${shortDate(x.w)}</td><td>${x.apps.length}</td>${split.groups.map((g) => `<td>${x.apps.filter((a) => split.of(a) === g.k).length}</td>`).join("")}<td>${x.avg4.toFixed(1)}</td><td>${x.medStart ? monYear(x.medStart) : "–"}</td></tr>`).join("")}</tbody></table></details>`;
   return `<section class="insights" id="insights" aria-label="Trends">
-    <div class="ins-stats">${stats.map((t) => `<div><dt>${t.k}</dt><dd>${t.v}</dd>${t.sub ? `<span>${esc(t.sub)}</span>` : ""}</div>`).join("")}</div>
-    <div class="ins-grid">
-      <figure><figcaption>Applications per week <span class="faint">· dashed line = 4-week average, now ${weeks[n - 1].avg4.toFixed(1)}</span></figcaption>${chart1}</figure>
-      <figure><figcaption>When those jobs start <span class="faint">· each dot is an application, by the week you applied · line = weekly median${dated.some((s) => s.asap) ? " · hollow = ASAP" : ""}</span></figcaption>
-        ${chart2 || `<p class="faint small ins-empty">None of your applications has a start date yet. Fill in the Starts column to see this chart.</p>`}</figure>
-    </div>
-    ${missing ? `<p class="faint small">${missing} of ${A.length} applications have no start date, so the lower chart uses ${dated.length}. Fill in the Starts column (or "ASAP") to make it sharper.</p>` : ""}
+    <div class="ins-stats">${stats.map((t) => `<div${t.act ? ` class="ins-link" data-act="${t.act}" role="button" tabindex="0" title="Show these rows"` : ""}><dt>${t.k}</dt><dd>${t.v}</dd>${t.sub ? `<span>${esc(t.sub)}</span>` : ""}</div>`).join("")}</div>
+    <div class="ins-head"><h3>Applications per week</h3>${switcher}</div>
+    ${legend}
+    ${chart1}
+    <div class="ins-head"><h3>When those jobs start <span class="faint">· one dot per application, same colours${weeks.filter((x) => x.medStart).length >= 3 ? " · line = weekly median" : ""}${dated.some((s) => s.asap) ? " · hollow = ASAP" : ""}</span></h3></div>
+    ${chart2 || `<p class="faint small ins-empty">None of your applications has a start date yet. Fill in the Starts column to see this chart.</p>`}
+    ${missing && dated.length ? `<p class="faint small">Based on the ${dated.length} of ${A.length} applications with a start date. Fill in the Starts column (or "ASAP") to sharpen it.${bad.length ? ` Left out because the start is before the day you applied — worth checking: ${bad.map((a) => esc(a.company)).join(", ")}.` : ""}</p>` : ""}
     ${table}
   </section>`;
 }
@@ -3148,6 +3186,7 @@ document.addEventListener("click", async (e) => {
     case "clear-filters": clearFilters(); S.appsQuery = ""; S.onlyNudge = false; return render();
     case "only-nudge": S.onlyNudge = !S.onlyNudge; return render();
     case "toggle-insights": S.insightsOpen = !S.insightsOpen; localSet("insights", S.insightsOpen ? "1" : "0"); return render();
+    case "trend-split": { S.trendSplit = el.dataset.split; localSet("trendSplit", S.trendSplit); const ins = $("#insights"); if (ins) ins.outerHTML = insightsHtml(); return; }
     case "followed-up": return markFollowedUp();
     case "use-contact": return useContact(el.dataset.email);
     case "toggle-add": S.coAdd = !(S.coAdd || S.detect); S.detect = null; return render();

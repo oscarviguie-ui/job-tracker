@@ -1316,7 +1316,7 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
 .mix-legend .insights-toggle svg { width: 12px; height: 12px; transition: transform .15s; }
 .mix-legend .insights-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
 .insights { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-m); padding: 16px 18px 12px; margin: 0 0 14px; }
-.ins-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 18px; margin: 0 0 14px; }
+.ins-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px 18px; margin: 0 0 10px; }
 .ins-stats dt { color: var(--muted); font-size: 12px; }
 .ins-stats dd { margin: 2px 0 0; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--ink); }
 .ins-stats span { display: block; color: var(--faint); font-size: 12px; margin-top: 1px; }
@@ -1334,8 +1334,27 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
 .ins-chart .avg { fill: none; stroke: var(--ink); stroke-width: 2; stroke-dasharray: 5 4; opacity: .65; stroke-linejoin: round; }
 .ins-chart .band { fill: var(--t-positive); opacity: .09; }
 .ins-chart .med { fill: none; stroke: var(--ink); stroke-width: 2; opacity: .65; stroke-linejoin: round; }
-.ins-chart .dot { fill: var(--s-applied); stroke: var(--surface); stroke-width: 2; }
-.ins-chart .dot.asap { fill: var(--surface); stroke: var(--s-applied); stroke-width: 2; }
+.ins-chart .dot { fill: var(--dot, var(--s-applied)); stroke: var(--surface); stroke-width: 2; }
+.ins-chart .dot.asap { fill: var(--surface); stroke: var(--dot, var(--s-applied)); stroke-width: 2; }
+.ins-chart .val { fill: var(--ink); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ins-chart .hit:hover .seg { filter: brightness(1.1); }
+/* Categorical slots for the Field and Level views, in fixed order (validated set, light and dark steps). */
+.insights { --c1: #257de0; --c2: #f47230; --c3: #00b894; --c4: #f2a600; --c5: #ee7fac; }
+:root[data-theme="dark"] .insights { --c1: #338ced; --c2: #e76624; --c3: #00a888; --c4: #d28e05; --c5: #e24d8b; }
+@media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) .insights { --c1: #338ced; --c2: #e76624; --c3: #00a888; --c4: #d28e05; --c5: #e24d8b; } }
+.ins-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 6px 0 2px; flex-wrap: wrap; }
+.ins-head h3 { font-size: 13px; font-weight: 600; margin: 0; }
+.ins-head h3 .faint { font-weight: 400; }
+.ins-switch { display: inline-flex; background: var(--sunk); border-radius: 999px; padding: 2px; }
+.ins-switch button { border: 0; background: none; padding: 3px 11px; border-radius: 999px; font: inherit; font-size: 12px; color: var(--muted); cursor: pointer; }
+.ins-switch button[aria-checked="true"] { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(23, 33, 30, .12); }
+.ins-switch button:focus-visible { outline: 2px solid var(--focus); }
+.ins-legend { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 12px; color: var(--muted); margin: 2px 0 2px; }
+.ins-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.ins-legend i.dash { width: 14px; height: 0; border-top: 2px dashed var(--ink); opacity: .6; border-radius: 0; vertical-align: 3px; }
+.ins-legend b { color: var(--ink); font-weight: 600; margin-left: 3px; }
+.ins-link { cursor: pointer; border-radius: var(--radius-s); margin: -4px -6px; padding: 4px 6px; }
+.ins-link:hover { background: var(--sunk); }
 .ins-chart .hit:hover .dot { r: 6; }
 .ins-empty { margin: 8px 0 12px; }
 .ins-table { margin-top: 6px; font-size: 13px; }
