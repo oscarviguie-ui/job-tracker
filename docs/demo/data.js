@@ -126,6 +126,27 @@ const A = [
   [3, "Demand Planning Analyst", "CDI", "Amsterdam, Netherlands", "applied", 19, 1, null, null],
   [6, "Stage Supply Chain Durable", "Stage", "Lyon, France", "applied", 16, 2, null, null],
 ];
+// An older history, so the Trends panel has weeks to show: the pace picks up and the start dates drift later.
+// [company id, role, contract, location, status, days since applied, start (months from now, or "ASAP")]
+const HISTORY = [
+  [9, "Stage Planification Production", "Stage", "Lyon, France", "rejected", 82, -1], [11, "Logistics Analyst Intern", "Stage", "Rotterdam, Netherlands", "no_response", 78, 0],
+  [14, "Stage Approvisionnement", "Stage", "Grenoble, France", "rejected", 75, 0], [2, "Stage Achats Indirects", "Stage", "Lyon, France", "no_response", 71, "ASAP"],
+  [5, "Customs & Trade Intern", "Stage", "Antwerp, Belgium", "rejected", 66, 1], [1, "Supply Planning Intern", "Stage", "Lyon, France", "no_response", 64, 1],
+  [16, "Stage Logistique Retail", "Stage", "Paris, France", "rejected", 61, 1], [7, "Stage Transport Aval", "Stage", "Villeurbanne, France", "no_response", 57, 2],
+  [12, "Operations Analyst Intern", "Stage", "Lyon, France", "rejected", 55, 2], [4, "Stage Pilotage Flux", "Stage", "Saint-Priest, France", "no_response", 52, null],
+  [10, "VIE Procurement Analyst", "VIE", "Singapore", "rejected", 49, 2], [13, "Stage Conseil Supply Chain", "Stage", "Geneva, Switzerland", "no_response", 47, 3],
+  [3, "Graduate Programme – Planning", "Graduate Program", "Amsterdam, Netherlands", "rejected", 45, 4], [6, "Stage Gestion des Stocks", "Stage", "Lyon, France", "no_response", 43, 3],
+  [9, "Stage Lean Manufacturing", "Stage", "Lyon, France", "no_response", 41, 3], [15, "Stage Mobilité Durable", "Stage", "Lyon, France", "rejected", 38, 4],
+  [8, "Sourcing Analyst Intern", "Stage", "Basel, Switzerland", "no_response", 36, 4], [11, "Network Design Intern", "Stage", "Rotterdam, Netherlands", "no_response", 33, 5],
+  [14, "Stage Achats Projets", "Stage", "Grenoble, France", "rejected", 31, 4], [16, "Stage S&OP", "Stage", "Paris, France", "no_response", 29, 5],
+  [1, "Demand Analyst Intern", "Stage", "Lyon, France", "applied", 26, 5], [5, "Port Operations Intern", "Stage", "Antwerp, Belgium", "no_response", 24, null],
+  [2, "Stage Achats Durables", "Stage", "Lyon, France", "applied", 22, 6], [12, "Strategy Analyst Intern", "Stage", "Lyon, France", "applied", 20, 6],
+  [7, "Stage Data Supply Chain", "Stage", "Villeurbanne, France", "applied", 17, 6], [13, "Junior Consultant – Sourcing", "CDI", "Geneva, Switzerland", "applied", 15, 7],
+  [10, "VIE Logistics Analyst", "VIE", "Singapore", "applied", 13, 7], [4, "Stage Excellence Opérationnelle", "Stage", "Saint-Priest, France", "applied", 11, 6],
+  [9, "Stage Planification Avancée", "Stage", "Lyon, France", "applied", 8, 7], [15, "Stage Logistique Urbaine", "Stage", "Lyon, France", "applied", 5, 8],
+  [3, "Supply Chain Graduate", "Graduate Program", "Amsterdam, Netherlands", "applied", 3, 8], [8, "Procurement Analyst", "CDI", "Basel, Switzerland", "applied", 2, 7],
+].map(([c, role, contract, loc, status, ago, start]) => [c, role, contract, loc, status, ago, 1, null, null, start]);
+A.push(...HISTORY.filter(([c]) => companies.some((x) => x.id === c)));
 const DESCRIPTIONS = [
   "Analyse des flux transport entre plateformes, tableaux de bord hebdomadaires, 6 mois.",
   "Support the demand planning team on forecasts for the dairy range.",
@@ -142,7 +163,7 @@ const DESCRIPTIONS = [
 ];
 const responded = (s) => ["rejected", "interview", "offer", "accepted"].includes(s);
 const positive = (s) => ["interview", "offer", "accepted"].includes(s);
-export const applications = A.map(([company_id, role, contract, location, status, ago, priority, next_step, notes], i) => {
+export const applications = A.map(([company_id, role, contract, location, status, ago, priority, next_step, notes, start], i) => {
   const c = companies.find((x) => x.id === company_id);
   const applied = !["saved", "skipped", "missed"].includes(status);
   return {
@@ -152,7 +173,7 @@ export const applications = A.map(([company_id, role, contract, location, status
     follow_up_on: null, next_step, contact: null,
     documents: applied ? "CV + cover letter" : null, notes, created_at: at(ago + 1), updated_at: at(Math.max(0, ago - 7)),
     description: DESCRIPTIONS[i] ?? null, applied, responded: responded(status), positive: positive(status), season: 1,
-    starts: contract === "Stage" ? monthText(3) : null,
+    starts: start === "ASAP" ? "ASAP" : typeof start === "number" ? monthText(start) : start === null ? null : contract === "Stage" ? monthText(3) : null,
   };
 });
 

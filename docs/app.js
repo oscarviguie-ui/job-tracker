@@ -64,6 +64,7 @@ const S = {
   letters: [],                   // stored cover letters (Letters page)
   letterEdit: null,              // the letter open in the preview / quick editor
   letterReplace: null,           // id of the letter whose file is being replaced
+  insightsOpen: (() => { try { return localStorage.getItem("jt:insights") === "1"; } catch { return false; } })(), // the trends panel under the status bar
 };
 
 function localGet(k, d) { try { return localStorage.getItem("jt:" + k) ?? d; } catch { return d; } }
@@ -1162,8 +1163,144 @@ function statusBar() {
     <div class="mix-bar">${groups.map((g) => `<span class="tone-${g.tone}" style="flex:${g.n}"></span>`).join("")}</div>
     <div class="mix-legend">${groups.map((g) => `<button data-filter="${g.id}" class="tone-${g.tone}" aria-pressed="${onlyStatus(g.label)}"><i></i>${g.label}<b>${g.n}</b></button>`).join("")}
       ${nudgeN ? `<button data-act="only-nudge" class="nudge-filter" aria-pressed="${!!S.onlyNudge}" title="Applications with no reply for ${nudgeAfter()} days or more"><i></i>Follow up<b>${nudgeN}</b></button>` : ""}
-      ${S.colFilters.status || S.onlyNudge ? `<button data-filter="" class="clear">Show all</button>` : ""}</div>
+      ${S.colFilters.status || S.onlyNudge ? `<button data-filter="" class="clear">Show all</button>` : ""}
+      <button data-act="toggle-insights" class="insights-toggle" aria-expanded="${S.insightsOpen}" aria-controls="insights">Trends${ICON_CARET}</button></div>
   </div>`;
+}
+
+// ── Trends: how many applications a week, and when the jobs you apply to start ──
+// Two charts on one week axis (never two y-scales on one chart): the pace on top, the start dates under it.
+const weekStart = (d) => { const t = new Date(d.slice(0, 10) + "T12:00:00Z"); t.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7)); return t.toISOString().slice(0, 10); };
+const addDays = (d, n) => { const t = new Date(d + "T12:00:00Z"); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
+const monthsBetween = (a, b) => (new Date(b) - new Date(a)) / (30.44 * 86400000);
+const median = (xs) => { if (!xs.length) return null; const v = [...xs].sort((x, y) => x - y), m = v.length >> 1; return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2; };
+const dayNum = (d) => new Date(d + "T12:00:00Z").getTime();
+const numDay = (n) => new Date(n).toISOString().slice(0, 10);
+const monYear = (d) => `${MONTHS_SHORT[+d.slice(5, 7) - 1]} ${d.slice(0, 4)}`;
+// The day a job starts, for the charts: the start column read as a date; "ASAP" counts as the day you applied.
+function startForTrend(a) {
+  if (!a.starts) return null;
+  if (/^\s*(asap|dès que possible|des que possible|immediate)/i.test(a.starts)) return { day: a.applied_on, asap: true };
+  const d = startDay(a);
+  return d ? { day: d, asap: false } : null;
+}
+function trendData() {
+  const A = seasonRows().filter((a) => a.applied_on);
+  if (!A.length) return null;
+  const first = weekStart(A.map((a) => a.applied_on).sort()[0]), last = weekStart(today());
+  const weeks = [];
+  for (let w = first; w <= last; w = addDays(w, 7)) weeks.push({ w, apps: [], starts: [] });
+  const at = new Map(weeks.map((x, i) => [x.w, i]));
+  for (const a of A) {
+    const wk = weeks[at.get(weekStart(a.applied_on))];
+    if (!wk) continue;
+    wk.apps.push(a);
+    const st = startForTrend(a);
+    if (st) wk.starts.push({ a, ...st });
+  }
+  weeks.forEach((x, i) => {
+    const win = weeks.slice(Math.max(0, i - 3), i + 1);
+    x.avg4 = win.reduce((n, y) => n + y.apps.length, 0) / win.length;
+    x.medStart = x.starts.length ? numDay(median(x.starts.map((s) => dayNum(s.day)))) : null;
+  });
+  const dated = weeks.flatMap((x) => x.starts);
+  return { A, weeks, dated };
+}
+function insightsHtml() {
+  if (!S.insightsOpen) return "";
+  const T = trendData();
+  if (!T) return `<section class="insights" id="insights"><p class="faint">Trends appear once you've logged an application with its date.</p></section>`;
+  const { A, weeks, dated } = T;
+  // Headline figures: the last four weeks against the four before.
+  const lastN = (from, to) => weeks.slice(Math.max(0, weeks.length - to), weeks.length - from);
+  const recent = lastN(0, 4), before = lastN(4, 8);
+  const count = (ws) => ws.reduce((n, x) => n + x.apps.length, 0);
+  const nNow = count(recent), nBefore = count(before);
+  const medOf = (ws) => { const v = ws.flatMap((x) => x.starts).map((s) => dayNum(s.day)); return v.length ? numDay(median(v)) : null; };
+  const sNow = medOf(recent), sBefore = before.length ? medOf(before) : null;
+  const leads = dated.map((s) => monthsBetween(s.a.applied_on, s.day));
+  const lead = median(leads);
+  const st = S.settings ?? {};
+  const inWin = st.available_from || st.available_until
+    ? dated.filter((s) => (!st.available_from || s.day >= st.available_from) && (!st.available_until || s.day <= st.available_until)).length : null;
+  const delta = (a, b, unit) => (b === null || b === undefined ? "" : a === b ? `same as the 4 weeks before` : `${a > b ? "+" : "−"}${Math.abs(a - b)}${unit} vs the 4 weeks before`);
+  const shift = sNow && sBefore ? Math.round(monthsBetween(sBefore, sNow) * 10) / 10 : null;
+  const stats = [
+    { k: "Last 4 weeks", v: `${nNow}`, sub: before.length ? delta(nNow, nBefore, "") : `${(nNow / Math.max(1, recent.length)).toFixed(1)} a week` },
+    { k: "Weekly pace", v: (nNow / Math.max(1, recent.length)).toFixed(1), sub: before.length ? `was ${(nBefore / before.length).toFixed(1)} a week` : "a week, on average" },
+    { k: "Median start, last 4 weeks", v: sNow ? monYear(sNow) : "–", sub: shift === null ? (sNow ? "" : "no start dates yet") : shift === 0 ? "no change" : `${shift > 0 ? "later" : "earlier"} by ${Math.abs(shift)} mo than before` },
+    { k: "Applied → start", v: lead === null ? "–" : `${lead.toFixed(1)} mo`, sub: lead === null ? "" : "median lead time" },
+    ...(inWin === null ? [] : [{ k: "In your start window", v: dated.length ? `${Math.round((100 * inWin) / dated.length)}%` : "–", sub: `${inWin} of ${dated.length} dated` }]),
+  ];
+
+  // Geometry shared by both charts: one column per week.
+  // Drawn at the panel's real width, so text stays at its set size (the page re-draws on resize).
+  const W = Math.round(Math.max(300, Math.min(1400, (document.querySelector(".log-tools")?.clientWidth || 800) - 38))), L = 44, R = 12, n = weeks.length, colW = (W - L - R) / n;
+  const cx = (i) => L + colW * (i + 0.5);
+  const wkLabel = (w) => shortDate(w);
+  // Week labels: the current week, then every few weeks back, as many as fit (about 60px each).
+  const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor((W - L - R) / 60))));
+  const xAxis = (y) => weeks.map((x, i) => ((n - 1 - i) % every === 0 ? `<text class="ax" x="${cx(i)}" y="${y}" text-anchor="middle">${wkLabel(x.w)}</text>` : "")).join("");
+
+  // Chart 1: applications per week (bars) and the 4-week average (line).
+  const H1 = 150, T1 = 10, B1 = 22, maxN = Math.max(2, ...weeks.map((x) => x.apps.length));
+  const step = maxN <= 5 ? 1 : maxN <= 10 ? 2 : 5, top = Math.ceil(maxN / step) * step;
+  const y1 = (v) => T1 + (H1 - T1 - B1) * (1 - v / top);
+  const bw = Math.max(4, Math.min(28, colW - 6));
+  const grid1 = Array.from({ length: top / step + 1 }, (_, k) => k * step).map((v) => `<line class="gl" x1="${L}" x2="${W - R}" y1="${y1(v)}" y2="${y1(v)}"/><text class="ax" x="${L - 8}" y="${y1(v) + 4}" text-anchor="end">${v}</text>`).join("");
+  const bars = weeks.map((x, i) => {
+    const h = y1(0) - y1(x.apps.length), r = Math.min(4, bw / 2, h);
+    const tip = `Week of ${wkLabel(x.w)}: ${x.apps.length} application${x.apps.length === 1 ? "" : "s"}${x.apps.length ? " — " + x.apps.slice(0, 6).map((a) => a.company).join(", ") + (x.apps.length > 6 ? "…" : "") : ""}`;
+    return `<g class="hit"><title>${esc(tip)}</title><rect x="${cx(i) - colW / 2}" y="${T1}" width="${colW}" height="${H1 - T1 - B1}" fill="transparent"/>
+      ${x.apps.length ? `<path class="bar" d="M${cx(i) - bw / 2},${y1(0)} V${y1(x.apps.length) + r} q0,-${r} ${r},-${r} H${cx(i) + bw / 2 - r} q${r},0 ${r},${r} V${y1(0)} Z"/>` : ""}</g>`;
+  }).join("");
+  const avgPath = weeks.map((x, i) => `${i ? "L" : "M"}${cx(i).toFixed(1)},${y1(x.avg4).toFixed(1)}`).join(" ");
+  const lastAvg = weeks[n - 1].avg4;
+  const chart1 = `<svg class="ins-chart" viewBox="0 0 ${W} ${H1}" role="img" aria-label="Applications per week, with the 4-week average">
+    ${grid1}${bars}
+    <path class="avg" d="${avgPath}"/>
+    <line class="base" x1="${L}" x2="${W - R}" y1="${y1(0)}" y2="${y1(0)}"/>${xAxis(H1 - 6)}</svg>`;
+
+  // Chart 2: when each job starts (dots), the weekly median (line), and your start window (band).
+  let chart2 = "";
+  if (dated.length) {
+    const days = dated.map((s) => s.day).concat(st.available_from ? [st.available_from] : [], st.available_until ? [st.available_until] : []);
+    let lo = days.reduce((m, d) => (d < m ? d : m)), hi = days.reduce((m, d) => (d > m ? d : m));
+    lo = lo.slice(0, 7) + "-01"; const hiD = new Date(hi.slice(0, 7) + "-01T12:00:00Z"); hiD.setUTCMonth(hiD.getUTCMonth() + 1); hi = hiD.toISOString().slice(0, 10);
+    const months = []; for (let m = new Date(lo + "T12:00:00Z"); m.toISOString().slice(0, 10) <= hi; m.setUTCMonth(m.getUTCMonth() + 1)) months.push(m.toISOString().slice(0, 10));
+    const H2 = Math.min(220, Math.max(130, months.length * 22 + 40)), T2 = 10, B2 = 22;
+    const y2 = (d) => T2 + (H2 - T2 - B2) * (1 - (dayNum(d) - dayNum(lo)) / (dayNum(hi) - dayNum(lo)));
+    const mEvery = Math.max(1, Math.ceil(months.length / 6));
+    const grid2 = months.map((m, k) => k % mEvery ? "" : `<line class="gl" x1="${L}" x2="${W - R}" y1="${y2(m)}" y2="${y2(m)}"/><text class="ax" x="${L - 8}" y="${y2(m) + 4}" text-anchor="end">${MONTHS_SHORT[+m.slice(5, 7) - 1]}${m.slice(5, 7) === "01" || k === 0 ? " ’" + m.slice(2, 4) : ""}</text>`).join("");
+    const band = st.available_from || st.available_until ? (() => {
+      const a = y2(st.available_until && st.available_until < hi ? st.available_until : hi), b = y2(st.available_from && st.available_from > lo ? st.available_from : lo);
+      return `<rect class="band" x="${L}" y="${a}" width="${W - L - R}" height="${b - a}"/><text class="lbl" x="${L + 6}" y="${a + 14}">Your start window</text>`;
+    })() : "";
+    const dots = weeks.flatMap((x, i) => x.starts.map((s, j) => {
+      const off = x.starts.length > 1 ? (j - (x.starts.length - 1) / 2) * Math.min(7, (colW - 8) / x.starts.length) : 0;
+      const tip = `${s.a.company} — ${s.a.role ?? ""}: applied ${shortDate(s.a.applied_on)}, starts ${s.a.starts}`;
+      return `<g class="hit"><title>${esc(tip)}</title><circle cx="${cx(i) + off}" cy="${y2(s.day)}" r="9" fill="transparent"/><circle class="dot${s.asap ? " asap" : ""}" cx="${cx(i) + off}" cy="${y2(s.day)}" r="4.5"/></g>`;
+    })).join("");
+    const medPts = weeks.map((x, i) => (x.medStart ? [cx(i), y2(x.medStart)] : null)).filter(Boolean);
+    const medPath = medPts.length > 1 ? `<path class="med" d="${medPts.map((p, k) => `${k ? "L" : "M"}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ")}"/>` : "";
+    const lastMed = medPts[medPts.length - 1];
+    chart2 = `<svg class="ins-chart" viewBox="0 0 ${W} ${H2}" role="img" aria-label="Start date of each job you applied to, by the week you applied">
+      ${band}${grid2}${medPath}${dots}
+      <line class="base" x1="${L}" x2="${W - R}" y1="${H2 - B2}" y2="${H2 - B2}"/>${xAxis(H2 - 6)}</svg>`;
+  }
+  const missing = A.length - dated.length;
+  const table = `<details class="ins-table"><summary>Show as a table</summary><table><thead><tr><th>Week of</th><th>Applications</th><th>4-week avg</th><th>With a start date</th><th>Median start</th></tr></thead><tbody>
+    ${weeks.slice().reverse().map((x) => `<tr><td>${wkLabel(x.w)}</td><td>${x.apps.length}</td><td>${x.avg4.toFixed(1)}</td><td>${x.starts.length}</td><td>${x.medStart ? monYear(x.medStart) : "–"}</td></tr>`).join("")}</tbody></table></details>`;
+  return `<section class="insights" id="insights" aria-label="Trends">
+    <div class="ins-stats">${stats.map((t) => `<div><dt>${t.k}</dt><dd>${t.v}</dd>${t.sub ? `<span>${esc(t.sub)}</span>` : ""}</div>`).join("")}</div>
+    <div class="ins-grid">
+      <figure><figcaption>Applications per week <span class="faint">· dashed line = 4-week average, now ${weeks[n - 1].avg4.toFixed(1)}</span></figcaption>${chart1}</figure>
+      <figure><figcaption>When those jobs start <span class="faint">· each dot is an application, by the week you applied · line = weekly median${dated.some((s) => s.asap) ? " · hollow = ASAP" : ""}</span></figcaption>
+        ${chart2 || `<p class="faint small ins-empty">None of your applications has a start date yet. Fill in the Starts column to see this chart.</p>`}</figure>
+    </div>
+    ${missing ? `<p class="faint small">${missing} of ${A.length} applications have no start date, so the lower chart uses ${dated.length}. Fill in the Starts column (or "ASAP") to make it sharper.</p>` : ""}
+    ${table}
+  </section>`;
 }
 function appsView() {
   const list = sheetRows();
@@ -1201,6 +1338,7 @@ function appsView() {
       ${statusBar()}
       <input class="search" type="search" id="apps-q" placeholder="Search" value="${esc(S.appsQuery)}" aria-label="Search the log">
     </div>
+    ${insightsHtml()}
     ${filterBar()}
     ${mobile
       ? `<div class="cards" id="rows">${list.map(itemHtml).join("")}</div>${list.length ? "" : empty}`
@@ -1233,6 +1371,8 @@ function refreshSummary() {
   if (fb) fb.outerHTML = filterBar();
   const m = $(".mix");
   if (m) m.outerHTML = statusBar();
+  const ins = $("#insights");
+  if (ins) ins.outerHTML = insightsHtml();
 }
 async function savePatch(id, patch, quiet = false) {
   const { data, error } = await sb.from("applications").update(patch).eq("id", id).select().single();
@@ -3007,6 +3147,7 @@ document.addEventListener("click", async (e) => {
     case "clear-sort": S.sort = { key: null, dir: 1 }; return render();
     case "clear-filters": clearFilters(); S.appsQuery = ""; S.onlyNudge = false; return render();
     case "only-nudge": S.onlyNudge = !S.onlyNudge; return render();
+    case "toggle-insights": S.insightsOpen = !S.insightsOpen; localSet("insights", S.insightsOpen ? "1" : "0"); return render();
     case "followed-up": return markFollowedUp();
     case "use-contact": return useContact(el.dataset.email);
     case "toggle-add": S.coAdd = !(S.coAdd || S.detect); S.detect = null; return render();
@@ -3078,6 +3219,9 @@ window.addEventListener("hashchange", route);
 
 // Switching between phone and computer layouts (rotating a tablet, resizing a window).
 mobileQuery.addEventListener("change", () => { if (S.user && S.view === "applications" && !S.drawer) render(); });
+// Trends charts are drawn at the panel's width: re-draw them (only them) when the window settles on a new size.
+let insResize = 0;
+addEventListener("resize", () => { clearTimeout(insResize); insResize = setTimeout(() => { const el = $("#insights"); if (el && S.insightsOpen) el.outerHTML = insightsHtml(); }, 200); });
 
 // A link shared to the installed app (Android share sheet) or opened as ?add=<link>: keep it ready in the add box.
 (function takeSharedLink() {
