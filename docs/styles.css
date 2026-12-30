@@ -325,6 +325,18 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: now
    The Excel's model, laid out for reading: one full-width table on a computer, cards on a phone.
    Row colour = the workbook's conditional formatting, shown as a tinted row with a coloured edge. */
 main.wide { max-width: 1520px; }
+/* Wider screens: the page uses more of the width and the text columns get the extra room
+   (fixed columns read their width from these variables; Position and Description share what is left). */
+@media (min-width: 1700px) {
+  main.wide, .topbar-inner { max-width: min(1840px, 92vw); }
+  main.wide { --w-company: 220px; --w-contract: 100px; --w-location: 140px; --w-starts: 128px; }
+  td.role { max-width: 480px; }
+}
+@media (min-width: 2200px) {
+  main.wide, .topbar-inner { max-width: 2080px; }
+  main.wide { --w-company: 260px; --w-location: 170px; }
+  td.role { max-width: 600px; }
+}
 .tone-pending { --tone: var(--t-pending); }
 .tone-applied { --tone: var(--t-applied); }
 .tone-positive { --tone: var(--t-positive); }

@@ -1503,7 +1503,7 @@ function appsView() {
   const head = COLS.map((c) => {
     const on = S.sort.key === c.key;
     const fOn = !!S.colFilters[c.key];
-    return `<th class="h-${c.kind}${fOn ? " filtered" : ""}" ${c.w ? `style="width:${c.w}px"` : ""} data-sort="${c.key}" title="${c.title ?? c.label}" aria-sort="${on ? (S.sort.dir > 0 ? "ascending" : "descending") : "none"}">${c.label}${on ? `<i class="arrow">${S.sort.dir > 0 ? "↑" : "↓"}</i>` : ""}<button type="button" class="fbtn${fOn ? " on" : ""}" data-fmenu="${c.key}" aria-label="Sort and filter ${c.label}${fOn ? " (filtered)" : ""}" title="Sort and filter">${fOn ? ICON_FUNNEL : ICON_CARET}</button></th>`;
+    return `<th class="h-${c.kind}${fOn ? " filtered" : ""}" ${c.w ? `style="width:var(--w-${c.key}, ${c.w}px)"` : ""} data-sort="${c.key}" title="${c.title ?? c.label}" aria-sort="${on ? (S.sort.dir > 0 ? "ascending" : "descending") : "none"}">${c.label}${on ? `<i class="arrow">${S.sort.dir > 0 ? "↑" : "↓"}</i>` : ""}<button type="button" class="fbtn${fOn ? " on" : ""}" data-fmenu="${c.key}" aria-label="Sort and filter ${c.label}${fOn ? " (filtered)" : ""}" title="Sort and filter">${fOn ? ICON_FUNNEL : ICON_CARET}</button></th>`;
   }).join("");
   const empty = seasonRows().length
     ? `<div class="empty">No rows match. <button class="btn sm" data-act="clear-filters">Show all</button></div>`
