@@ -60,6 +60,7 @@ const S = {
   coQuery: "",
   coAdd: false,                  // the "add a company" form is open
   newCount: 0,
+  freshCount: 0,                 // inbox matches first found in the last 24 hours, across every check (the nav badge)
   brands: {},                    // company key → { domain, icon_url } from the brand function
   letters: [],                   // stored cover letters (Letters page)
   letterEdit: null,              // the letter open in the preview / quick editor
@@ -114,13 +115,14 @@ function fail(error, what) {
 
 // ───────────────────────────── data ─────────────────────────────
 async function loadCore() {
-  const [c, a, s, n, b, t] = await Promise.all([
+  const [c, a, s, n, b, t, f] = await Promise.all([
     sb.from("companies").select("*").order("name"),
     sb.from("applications").select("*").order("id", { ascending: true }),
     sb.from("settings").select("*").eq("id", 1).single(),
     sb.from("postings").select("id", { count: "exact", head: true }).eq("state", "new").eq("matched", true).eq("is_open", true).gte("posted_sort", newSince()),
     sb.from("brands").select("*"),
     sb.from("letters").select("*").order("category").order("name"),
+    freshQuery(),
   ]);
   for (const r of [c, a, s, n]) if (r.error) throw r.error;
   S.brands = Object.fromEntries((b.data ?? []).map((x) => [x.key, x]));
@@ -128,6 +130,7 @@ async function loadCore() {
   S.apps = a.data;
   S.settings = s.data;
   S.newCount = n.count ?? 0;
+  S.freshCount = f.count ?? 0;
   S.letters = t.data ?? [];     // the Letters page still opens (empty) if the table isn't there yet
 }
 async function loadInbox() {
@@ -152,9 +155,20 @@ async function loadInbox() {
   S.inboxFacets = data.facets;
   S.cursor = Math.min(S.cursor, Math.max(0, data.rows.length - 1));
 }
+// New matches the checks found in the last 24 hours (the morning careers scrape, the evening alerts, JobTeaser…
+// all added together), still waiting in the inbox.
+function freshQuery() {
+  return sb.from("postings").select("id", { count: "exact", head: true }).eq("state", "new").eq("matched", true).eq("is_open", true)
+    .gte("first_seen", new Date(Date.now() - 864e5).toISOString());
+}
+const freshBadge = () => (S.freshCount ? `<span class="count" title="${S.freshCount} new in the last 24 hours">${S.freshCount > 99 ? "99+" : S.freshCount}</span>` : "");
 async function refreshCount() {
-  const { count } = await sb.from("postings").select("id", { count: "exact", head: true }).eq("state", "new").eq("matched", true).eq("is_open", true).gte("posted_sort", newSince());
+  const [{ count }, f] = await Promise.all([
+    sb.from("postings").select("id", { count: "exact", head: true }).eq("state", "new").eq("matched", true).eq("is_open", true).gte("posted_sort", newSince()),
+    freshQuery(),
+  ]);
   S.newCount = count ?? 0;
+  S.freshCount = f.count ?? 0;
 }
 
 // ───────────────────────────── shell ─────────────────────────────
@@ -175,7 +189,7 @@ function shell(content) {
       <div class="brand">${LOGO}<span>Job Tracker</span></div>
       <nav class="nav" aria-label="Sections">
         ${tab("applications", "Applications")}
-        ${tab("inbox", "Inbox", S.newCount ? `<span class="count">${S.newCount > 99 ? "99+" : S.newCount}</span>` : "")}
+        ${tab("inbox", "Inbox", freshBadge())}
         ${tab("companies", "Companies")}
         ${tab("letters", "Letters")}
         ${tab("settings", "Settings")}
@@ -1736,7 +1750,7 @@ async function addFromLink(raw, mode = "later") {
   // The database takes this job's posting out of the inbox; keep the inbox badge in step.
   refreshCount().then(() => {
     const b = document.querySelector('.nav a[href="#inbox"] .count');
-    if (b) S.newCount ? (b.textContent = S.newCount > 99 ? "99+" : S.newCount) : b.remove();
+    if (b) S.freshCount ? (b.textContent = S.freshCount > 99 ? "99+" : S.freshCount) : b.remove();
   });
   S.sort = { key: null, dir: 1 };
   S.season = null;
