@@ -248,8 +248,11 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: now
 
 /* ── drawer ── */
 .scrim { position: fixed; inset: 0; background: rgba(15, 22, 20, .35); z-index: 40; animation: fade .15s; }
+/* The panel sits against the right edge of the page, not of the window, so on a wide screen it stays next to the
+   table. --page-w is the page's width (set with main.wide below). */
+:root { --page-w: 1520px; }
 .drawer {
-  position: fixed; top: 0; right: 0; bottom: 0; width: min(560px, 100vw); z-index: 50; background: var(--bg);
+  position: fixed; top: 0; right: max(0px, calc((100vw - var(--page-w)) / 2)); bottom: 0; width: min(560px, 100vw); z-index: 50; background: var(--bg);
   border-left: 1px solid var(--line); box-shadow: var(--shadow); display: flex; flex-direction: column; animation: slide .18s ease-out;
 }
 .drawer-head { display: flex; align-items: center; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--line); background: var(--surface); }
@@ -328,11 +331,14 @@ main.wide { max-width: 1520px; }
 /* Wider screens: the page uses more of the width and the text columns get the extra room
    (fixed columns read their width from these variables; Position and Description share what is left). */
 @media (min-width: 1700px) {
+  :root { --page-w: min(1840px, 92vw); }
+  .drawer { border-right: 1px solid var(--line); }
   main.wide, .topbar-inner { max-width: min(1840px, 92vw); }
   main.wide { --w-company: 220px; --w-contract: 100px; --w-location: 140px; --w-starts: 128px; }
   td.role { max-width: 480px; }
 }
 @media (min-width: 2200px) {
+  :root { --page-w: 2080px; }
   main.wide, .topbar-inner { max-width: 2080px; }
   main.wide { --w-company: 260px; --w-location: 170px; }
   td.role { max-width: 600px; }

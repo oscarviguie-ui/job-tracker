@@ -200,11 +200,23 @@ function shell(content) {
   </div>${S.drawer ? drawerHtml() : ""}`;
 }
 
+// Scrolling areas that keep their place when the page is redrawn on the same view (closing a row's panel, saving,
+// filtering), so you don't land back at the top of the table.
+const KEEP_SCROLL = [".log-scroll", ".table-wrap", ".letters-mini"];
+let renderedView = null;
 async function render() {
   const app = $("#app");
   if (!S.user) { app.innerHTML = authView(); bindAuth(); return; }
   const views = { inbox: inboxView, applications: appsView, companies: companiesView, letters: lettersView, settings: settingsView };
+  const same = renderedView === S.view;
+  const kept = same ? KEEP_SCROLL.map((q) => { const el = $(q); return el ? [q, el.scrollTop, el.scrollLeft] : null; }).filter(Boolean) : [];
+  const pageY = window.scrollY;
   app.innerHTML = shell((views[S.view] ?? appsView)());
+  renderedView = S.view;
+  if (same) {
+    for (const [q, top, left] of kept) { const el = $(q); if (el) { el.scrollTop = top; el.scrollLeft = left; } }
+    window.scrollTo(0, pageY);
+  }
   bindView();
   setTimeout(ensureBrands, 300);
 }
