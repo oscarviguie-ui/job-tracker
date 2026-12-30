@@ -1234,6 +1234,14 @@ const TREND_SPLITS = {
     { k: "grad", label: "Graduate-level (CDI, CDD, VIE, graduate programme)", c: "--c1" },
     { k: "intern", label: "Internship or alternance", c: "--c2" }],
     of: (a) => (isInternship(a) ? "intern" : "grad") },
+  // What has happened to each application since (the week is still the week you sent it).
+  status: { label: "Status", groups: [
+    // Same colours as the status bar above the table.
+    { k: "offer", label: "Offer", c: "--t-offer" }, { k: "interview", label: "Interview", c: "--t-positive" },
+    { k: "rejected", label: "Rejected", c: "--t-negative" }, { k: "due", label: "No reply, past follow-up delay", c: "--t-pending" },
+    { k: "waiting", label: "Waiting for a reply", c: "--t-applied" }, { k: "closed", label: "Withdrawn", c: "--s-skipped" }],
+    of: (a) => ["offer", "accepted"].includes(a.status) ? "offer" : a.status === "interview" ? "interview" : a.status === "rejected" ? "rejected"
+      : a.status === "withdrawn" ? "closed" : nudgeDays(a) !== null ? "due" : "waiting" },
 };
 // ── Map of where you applied (second level of the Trends panel) ──
 // Places come from public.geo_cache (each location looked up once by the database); land outlines from land.js.
